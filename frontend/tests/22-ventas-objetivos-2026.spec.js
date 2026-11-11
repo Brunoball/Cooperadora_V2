@@ -6,7 +6,7 @@ const { test, expect } = require('./helpers/playwright.helper');
 const { token, authenticatePage } = require('./helpers/auth.helper');
 const { ok, apiFetch } = require('./helpers/api.helper');
 const { createSalesProduct, createSalesCampaign } = require('./helpers/entities.helper');
-const { suffix, testDni, today } = require('./helpers/data.helper');
+const { suffix, testDni, today, tomorrow } = require('./helpers/data.helper');
 const { loadTestEnv } = require('./helpers/env.helper');
 const { openVentaTab, ventaTotal } = require('./helpers/ventas-ui.helper');
 
@@ -242,7 +242,7 @@ test('configuración: valida reglas y permite editar objetivos sin alterar el hi
       id_campania: f.campaign.id_campania,
       nombre: f.campaign.nombre,
       id_producto_principal: f.product.id_producto,
-      fecha_inicio: today(), // No se permite cambiar la vigencia con ventas existentes.
+      fecha_inicio: tomorrow(), // Con ventas, el inicio no puede quedar después de la primera venta.
       cantidad_minima_persona: 4,
       ganancia_unidad_faltante: 3000,
       ganancia_total_sin_ventas: 10000,

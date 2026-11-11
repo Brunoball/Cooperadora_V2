@@ -181,19 +181,26 @@ trait VentasOrdenes
         $legacyUnits = $unitPrice > 0 ? (int)ceil(max(0.0, (float)($paid['importe_legado'] ?? 0)) / $unitPrice - 0.0000001) : 0;
         $paidUnits = (int)($paid['unidades'] ?? 0) + $legacyUnits;
         $remaining = max(0, $minimum - $sold - $paidUnits);
-        if ($requested > $remaining) {
-            api_error('La cantidad de ganancias supera lo pendiente para esta persona.', 'VENTA_GANANCIAS_EXCEDEN_PENDIENTES', 422);
-        }
+        // Se permite cobrar MÁS ganancias que las pendientes del objetivo
+        // (por ejemplo, un docente con objetivo 2 que quiere aportar más).
+        // Primero se cubren las unidades pendientes con la regla habitual y
+        // cada unidad extra se cobra al valor por unidad de su categoría.
+        $coveredUnits = min($requested, $remaining);
+        $extraUnits = max(0, $requested - $coveredUnits);
         $paidAmount = (float)($paid['importe'] ?? 0);
         $maximumAmount = $sold === 0
             ? max(0.0, (float)($campaign['ganancia_total_sin_ventas'] ?? 0))
             : max(0, $minimum - $sold) * $unitPrice;
-        // Cuando no se vendió ningún producto y se cubren todas las unidades,
-        // el cargo especial de "sin ventas" se aplica una única vez; los
-        // pagos parciales anteriores se descuentan del total configurado.
-        $requestedAmount = $sold === 0 && $requested === $remaining
-            ? $maximumAmount - $paidAmount : $requested * $unitPrice;
-        $amount = round(min(max(0.0, $requestedAmount), max(0.0, $maximumAmount - $paidAmount)), 2);
+        $coveredAmount = 0.0;
+        if ($coveredUnits > 0) {
+            // Cuando no se vendió ningún producto y se cubren todas las unidades,
+            // el cargo especial de "sin ventas" se aplica una única vez; los
+            // pagos parciales anteriores se descuentan del total configurado.
+            $requestedAmount = $sold === 0 && $coveredUnits === $remaining
+                ? $maximumAmount - $paidAmount : $coveredUnits * $unitPrice;
+            $coveredAmount = min(max(0.0, $requestedAmount), max(0.0, $maximumAmount - $paidAmount));
+        }
+        $amount = round($coveredAmount + $extraUnits * $unitPrice, 2);
         if ($amount <= 0) {
             api_error('No queda importe de ganancia para cobrar.', 'VENTA_GANANCIA_SIN_SALDO', 422);
         }

@@ -63,11 +63,48 @@ test("dos combos + una ganancia: cobra solo una unidad faltante", async ({ reque
   expect(await stocked(request, f)).toBe(28);
   const after = await balance(request, f);
   expect(Number(after.ganancias_unidades_previas)).toBe(1);
-  const invalid = await apiFetch(request, "ventas_orden_guardar", {
-    token: f.t, method: "POST", data: payload(f, 0, 1),
-  });
-  expect(invalid.status).toBe(422);
-  expect(invalid.body.codigo).toBe("VENTA_GANANCIAS_EXCEDEN_PENDIENTES");
+  // Objetivo cumplido: una ganancia extra igual se permite y se cobra por unidad.
+  const extra = await sale(request, f, 0, 1);
+  expect(Number(extra.ganancia_objetivo)).toBe(3000);
+  expect(Number(extra.cantidad_ganancias)).toBe(1);
+  expect(await stocked(request, f)).toBe(28);
+});
+
+test("ganancias por encima del objetivo: cubre el objetivo y cobra las extra por unidad", async ({ request }) => {
+  const f = await fixture(request);
+  // Objetivo 3, sin ventas: 3 ganancias = $10.000 (regla sin ventas) + 2 extra x $3.000.
+  const order = await sale(request, f, 0, 5);
+  expect(Number(order.cantidad_ganancias)).toBe(5);
+  expect(Number(order.ganancia_objetivo)).toBe(16000);
+  expect(Number(order.total)).toBe(16000);
+  // Con dos combos el objetivo pendiente es 1: 1 + 2 extra = 3 x $3.000.
+  const g = await fixture(request);
+  const mixed = await sale(request, g, 2, 3);
+  expect(Number(mixed.ganancia_objetivo)).toBe(9000);
+  expect(Number(mixed.total)).toBe(9200);
+});
+
+test("interfaz: permite cargar más ganancias que las pendientes del objetivo", async ({ page, request }) => {
+  test.setTimeout(100_000);
+  const f = await fixture(request);
+  await authenticatePage(page);
+  await page.goto("/ventas/registradas");
+  await page.getByRole("button", { name: /nueva venta/i }).first().click();
+  const modal = page.getByRole("dialog", { name: /nueva venta/i });
+  await modal.getByRole("combobox", { name: "Venta / campaña" }).selectOption(String(f.campaign.id_campania));
+  await modal.getByRole("combobox", { name: "Medio de pago" }).selectOption(String(f.payment.id_medio_pago));
+  await modal.getByRole("textbox", { name: "DNI", exact: true }).fill(f.dni);
+  await modal.getByRole("textbox", { name: "Nombre y apellido" }).fill(`PW E2E VTA PERSONA ${f.marker}`);
+  await modal.getByRole("textbox", { name: "Observaciones" }).fill(`PW E2E VTA ORDEN ${f.marker}`);
+  await openVentaTab(modal, "productos");
+  await modal.getByRole("spinbutton", { name: "Cantidad de productos vendidos" }).fill("2");
+  const gains = modal.getByRole("spinbutton", { name: "Cantidad de ganancias" });
+  await expect(gains).toBeEnabled({ timeout: 20_000 });
+  await gains.fill("3");
+  await expect(ventaTotal(modal)).toContainText("9.200", { timeout: 20_000 });
+  await expect(modal.getByText(/ganancias extra por encima del objetivo/i)).toBeVisible();
+  await modal.getByRole("button", { name: /^guardar$/i }).click();
+  await expect(modal).toBeHidden({ timeout: 20_000 });
 });
 
 test("ganancias parciales 1 + 2 sin combos: completa $10.000 sin descontar stock", async ({ request }) => {

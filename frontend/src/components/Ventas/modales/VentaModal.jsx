@@ -178,7 +178,9 @@ export default function VentaModal({ open, initialId, catalogs, saving, onClose,
   const selectPerson = (person) => {
     searchSeq.current += 1;
     clearTimeout(searchTimer.current);
-    selectedPerson.current = true;
+    // Los docentes sin DNI también se muestran; al completar su DNI
+    // no borrar el nombre que se acaba de elegir.
+    selectedPerson.current = Boolean(person.dni);
     setActiveSearch(null);
     setPeople([]);
     setPeopleLoading(false);
@@ -271,7 +273,7 @@ export default function VentaModal({ open, initialId, catalogs, saving, onClose,
         <button type="button" role="option" aria-selected="false" key={`${person.id_persona || "alumno"}-${person.id_alumno || index}`}
           onClick={() => selectPerson(person)}>
           <strong>{field === "dni" ? `DNI ${person.dni}` : upper(person.nombre_apellido || "", 160)}</strong>
-          <small>{field === "dni" ? upper(person.nombre_apellido || "", 160) : `DNI ${person.dni}`}{person.nombre_anio ? ` · ${person.nombre_anio} ${person.nombre_division || ""}` : ""}</small>
+          <small>{person.origen === "docente" && !person.dni ? "DOCENTE SIN DNI · COMPLETAR EN CONFIGURACIÓN" : (field === "dni" ? upper(person.nombre_apellido || "", 160) : `DNI ${person.dni}`)}{person.nombre_anio ? ` · ${person.nombre_anio} ${person.nombre_division || ""}` : ""}</small>
         </button>
       ))}
     </div>,
@@ -336,10 +338,17 @@ export default function VentaModal({ open, initialId, catalogs, saving, onClose,
   const soldHere = form.items.reduce((total, item) => total + (String(item.id_producto || "") === String(selectedCampaign?.id_producto_principal || "") ? Number(item.cantidad || 0) : 0), 0);
   const availableGains = Math.max(0, minimum - soldBefore - soldHere - gainsBefore);
   const gainLimit = soldBefore + soldHere === 0 ? noSales : Math.max(0, minimum - soldBefore - soldHere) * perMissing;
-  const gainPreview = gainQuantity > 0 && objectiveReady && !editing ? Math.round(Math.max(0, Math.min(
-    soldBefore + soldHere === 0 && gainQuantity === availableGains ? gainLimit - paidBefore : gainQuantity * perMissing,
+  // Se pueden cobrar más ganancias que las pendientes del objetivo: primero se
+  // cubren las unidades pendientes (regla habitual) y cada unidad extra se
+  // cobra al valor por unidad de la categoría. Mismo cálculo que el backend.
+  const coveredGains = Math.min(gainQuantity, availableGains);
+  const extraGains = Math.max(0, gainQuantity - coveredGains);
+  const coveredGainAmount = coveredGains > 0 ? Math.max(0, Math.min(
+    soldBefore + soldHere === 0 && coveredGains === availableGains ? gainLimit - paidBefore : coveredGains * perMissing,
     gainLimit - paidBefore
-  )) * 100) / 100 : 0;
+  )) : 0;
+  const gainPreview = gainQuantity > 0 && objectiveReady && !editing
+    ? Math.round((coveredGainAmount + extraGains * perMissing) * 100) / 100 : 0;
   const itemsValid = form.items.every((item) => Number.isInteger(Number(item.cantidad)) && Number(item.cantidad) >= 0 && Number(item.cantidad) <= 100000
     && (!Number(item.cantidad) || (Boolean(item.producto_nombre) && Number.isFinite(Number(item.precio_unitario)) && Number(item.precio_unitario) >= 0)));
   const billableItems = form.items.filter((item) => Number(item.cantidad) > 0);
@@ -347,7 +356,7 @@ export default function VentaModal({ open, initialId, catalogs, saving, onClose,
   const allDoor = billableItems.length > 0 && billableItems.every((item) => item.tipo_precio === "puerta");
   const finalSettlement = !editing && endedCampaign && billableItems.length === 0 && gainQuantity > 0;
   const pendingPayment = form.estado !== "aprobada";
-  const gainsValid = editing ? true : gainQuantity === 0 || (objectiveEnabled && objectiveReady && form.estado === "aprobada" && gainQuantity <= availableGains && gainPreview > 0);
+  const gainsValid = editing ? true : gainQuantity === 0 || (objectiveEnabled && objectiveReady && form.estado === "aprobada" && gainPreview > 0);
   const dateValid = /^\d{4}-\d{2}-\d{2}$/.test(form.fecha_venta || "");
   const canSave = Boolean(form.id_campania && form.id_medio_pago && dateValid && !loading &&
     (historicalGain || (quantitiesValid && itemsValid && gainsValid &&
@@ -519,7 +528,7 @@ export default function VentaModal({ open, initialId, catalogs, saving, onClose,
               <div className="ventas-detail-card__body">
                 <div className="ventas-detail-card__count">
                   <label htmlFor="ventas-quantity-gains">Unidades a cobrar</label>
-                  <input id="ventas-quantity-gains" aria-label="Cantidad de ganancias" type="number" min="0" max={objectiveReady ? availableGains : minimum} step="1"
+                  <input id="ventas-quantity-gains" aria-label="Cantidad de ganancias" type="number" min="0" max="100000" step="1"
                     value={form.cantidad_ganancias ?? 0} disabled={editing || (!objectiveEnabled || !objectiveReady || minimum === 0) || pendingPayment}
                     onChange={(e) => setForm((v) => ({ ...v, cantidad_ganancias: e.target.value }))} />
                 </div>
@@ -537,10 +546,10 @@ export default function VentaModal({ open, initialId, catalogs, saving, onClose,
           </div>
           {!editing && objectiveEnabled && hasPersonReference ? (
             <div className="ventas-simple-status" aria-live="polite">
-              {objectiveBase.loading || !objectiveReady ? "Consultando registros anteriores…" : `Ya tiene ${soldBefore} productos vendidos y ${gainsBefore} unidades de ganancia registradas. Podés agregar hasta ${availableGains} ganancias en esta carga.`}
+              {objectiveBase.loading || !objectiveReady ? "Consultando registros anteriores…" : `Ya tiene ${soldBefore} productos vendidos y ${gainsBefore} unidades de ganancia registradas. ${availableGains > 0 ? `Le faltan ${availableGains} para el objetivo.` : "Ya cumplió el objetivo."} Si quiere aportar más, cada ganancia extra se cobra ${money(perMissing)}.`}
             </div>
           ) : null}
-          {!editing && quantitiesValid && gainQuantity > availableGains && objectiveReady ? <div className="ventas-simple-error" role="alert">Hay más ganancias que unidades pendientes. Corregí la cantidad.</div> : null}
+          {!editing && quantitiesValid && extraGains > 0 && objectiveReady ? <div className="ventas-simple-status" aria-live="polite">Se cobran {extraGains} {extraGains === 1 ? "ganancia extra" : "ganancias extra"} por encima del objetivo ({money(extraGains * perMissing)}).</div> : null}
           {historicalGain ? <div className="ventas-simple-status">Esta venta incluye ganancias cobradas. Para proteger el importe, solo se puede modificar su observación.</div> : null}
           <div className="ventas-simple-bottom ventas-detail-total">
             <span className="ventas-detail-total__icon" aria-hidden="true"><FontAwesomeIcon icon={faReceipt} /></span>

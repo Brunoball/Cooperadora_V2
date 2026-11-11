@@ -245,8 +245,9 @@ trait VentasConfiguracion
             // Las reglas de objetivo y ganancias de alumnos, docentes y terceros
             // son editables por decisión del administrador, aunque existan cobros.
             // No se alteran los montos persistidos en órdenes ya registradas.
-            // Seguimos bloqueando producto y fechas cuando hay ventas: esa
-            // protección es independiente de la configuración económica.
+            // Con ventas registradas el producto sigue bloqueado. Las fechas de
+            // inicio y fin (vigencia) se pueden ajustar, por ejemplo para
+            // extender el cierre, siempre que ninguna venta quede fuera de rango.
             if ($before) {
                 $orderStatement = $db->prepare(
                     'SELECT id_orden FROM ventas_ordenes WHERE id_campania=? ORDER BY id_orden LIMIT 1 FOR UPDATE'
@@ -255,12 +256,39 @@ trait VentasConfiguracion
                 $hasOrders = $orderStatement->fetchColumn() !== false;
                 if ($hasOrders) {
                     $beforeProductId = self::nullablePositiveId($before['id_producto_principal'] ?? null);
-                    if ($beforeProductId !== $productId || $start !== $before['fecha_inicio'] || $end !== $before['fecha_fin']) {
+                    if ($beforeProductId !== $productId) {
                         api_error(
-                            'Esta campaña ya tiene ventas: el producto y la vigencia no se pueden modificar. Los objetivos y ganancias sí.',
+                            'Esta campaña ya tiene ventas: el producto principal no se puede modificar. Las fechas, objetivos y ganancias sí.',
                             'VENTA_CAMPANIA_REGLA_HISTORICA',
                             409
                         );
+                    }
+                    $startChanged = $start !== $before['fecha_inicio'];
+                    $endChanged = $end !== $before['fecha_fin'];
+                    if ($startChanged || $endChanged) {
+                        if (($before['fecha_inicio'] && !$start) || ($before['fecha_fin'] && !$end)) {
+                            api_error('Esta campaña ya tiene ventas: no podés dejar la fecha de inicio o de fin vacía.', 'VENTA_CAMPANIA_REGLA_HISTORICA', 409);
+                        }
+                        $saleDateSql = 'COALESCE(o.fecha_venta, DATE(o.aprobado_en), DATE(o.creado_en))';
+                        $beforeEnd = $before['fecha_fin'] ?: null;
+                        // Las liquidaciones finales de ganancia se registran después
+                        // del último día de venta: no se mezclan con la vigencia.
+                        $range = self::fetchOne($db,
+                            "SELECT MIN({$saleDateSql}) AS primera,
+                                    MAX(CASE WHEN ? IS NULL OR {$saleDateSql} <= ? THEN {$saleDateSql} END) AS ultima,
+                                    SUM(CASE WHEN ? IS NOT NULL AND {$saleDateSql} > ? THEN 1 ELSE 0 END) AS posteriores
+                               FROM ventas_ordenes o
+                              WHERE o.id_campania=? AND o.estado IN ('pendiente','aprobada')",
+                            [$beforeEnd, $beforeEnd, $beforeEnd, $beforeEnd, $id]) ?? [];
+                        if ($startChanged && $start && !empty($range['primera']) && $start > $range['primera']) {
+                            api_error('La fecha de inicio no puede ser posterior a la primera venta registrada (' . $range['primera'] . ').', 'VENTA_CAMPANIA_REGLA_HISTORICA', 409);
+                        }
+                        if ($endChanged && $end && !empty($range['ultima']) && $end < $range['ultima']) {
+                            api_error('La fecha de fin no puede ser anterior a la última venta registrada (' . $range['ultima'] . ').', 'VENTA_CAMPANIA_REGLA_HISTORICA', 409);
+                        }
+                        if ($endChanged && (int)($range['posteriores'] ?? 0) > 0) {
+                            api_error('Esta venta ya tiene liquidaciones finales registradas después del cierre: la fecha de fin no se puede modificar.', 'VENTA_CAMPANIA_REGLA_HISTORICA', 409);
+                        }
                     }
                 }
             }
@@ -568,42 +596,79 @@ trait VentasConfiguracion
     // Búsqueda y registro de personas
     public static function buscarPersonas(): never
     {
-        $db=self::db(); $search=trim((string)($_GET['buscar'] ?? $_GET['q'] ?? ''));
-        if($search==='') api_success(['items'=>[]]);
-        $filter=build_search_filter($search,["vp.dni LIKE {param}","vp.nombre_apellido LIKE {param}","a.num_documento LIKE {param}","a.apellido LIKE {param}","a.nombre LIKE {param}"],120,null,8);
-        // Con un único carácter no alfanumérico no se genera un filtro SQL válido.
-        if ($filter['sql'] === '') api_success(['items'=>[]]);
-        // No ofrecer alumnos egresados, dados de baja ni eliminados en el
-        // buscador de compradores; las personas externas siguen habilitadas.
-        $sql="SELECT * FROM (
-                SELECT vp.id_persona, vp.dni, vp.nombre_apellido, vp.id_alumno, vp.origen, a.telefono,
-                       an.nombre_anio, d.nombre_division
-                  FROM ventas_personas vp
-                  LEFT JOIN alumnos a ON a.id_alumno=vp.id_alumno
-                  LEFT JOIN anio an ON an.id_anio=a.id_anio
-                  LEFT JOIN division d ON d.id_division=a.id_division
-                 WHERE (
-                       (vp.id_alumno IS NOT NULL AND a.eliminado = 0 AND a.activo = 1 AND a.ingreso <= CURDATE())
-                       OR (vp.id_alumno IS NULL AND NOT EXISTS (
-                           SELECT 1 FROM alumnos alumno_inactivo
-                            WHERE alumno_inactivo.num_documento = vp.dni
-                              AND (COALESCE(alumno_inactivo.activo, 0) <> 1
-                                   OR COALESCE(alumno_inactivo.eliminado, 1) <> 0
-                                   OR alumno_inactivo.ingreso IS NULL
-                                   OR alumno_inactivo.ingreso > CURDATE())
-                       ))
-                   ) AND {$filter['sql']}
-                UNION
-                SELECT NULL AS id_persona, a.num_documento AS dni, TRIM(CONCAT(a.apellido,' ',COALESCE(a.nombre,''))) AS nombre_apellido,
-                       a.id_alumno, 'alumno' AS origen, a.telefono, an.nombre_anio, d.nombre_division
-                  FROM alumnos a
-                  LEFT JOIN ventas_personas vp ON vp.id_alumno=a.id_alumno OR vp.dni=a.num_documento
-                  LEFT JOIN anio an ON an.id_anio=a.id_anio
-                  LEFT JOIN division d ON d.id_division=a.id_division
-                 WHERE a.eliminado = 0 AND a.activo = 1 AND a.ingreso <= CURDATE() AND vp.id_persona IS NULL AND {$filter['sql']}
-             ) x ORDER BY nombre_apellido LIMIT 30";
-        $statement=$db->prepare($sql); $statement->execute(array_merge($filter['params'],$filter['params']));
-        api_success(['items'=>$statement->fetchAll(PDO::FETCH_ASSOC)?:[]]);
+        $db = self::db();
+        $search = trim((string)($_GET['buscar'] ?? $_GET['q'] ?? ''));
+        if ($search === '') api_success(['items' => []]);
+
+        // Buscar sobre el padrón completo, no solo sobre quienes ya tienen
+        // registros en ventas_personas. Cada término puede coincidir con DNI,
+        // nombre del padrón o nombre histórico guardado en Ventas.
+        $filter = build_search_filter($search, [
+            'x.dni LIKE {param}',
+            'x.nombre_apellido LIKE {param}',
+            'x.nombre_guardado LIKE {param}',
+        ], 120, null, 8);
+        if ($filter['sql'] === '') api_success(['items' => []]);
+
+        // Una persona se muestra UNA sola vez: primero como alumno activo,
+        // luego como docente activo y por último como tercero de Ventas.
+        // Si tiene ventas previas, se devuelve su id_persona real, sin crear
+        // ningún registro nuevo durante la búsqueda.
+        $sql = "SELECT x.id_persona, x.dni, x.nombre_apellido, x.id_alumno,
+                       x.origen, x.telefono, x.nombre_anio, x.nombre_division
+                  FROM (
+                        SELECT vp.id_persona, a.num_documento AS dni,
+                               TRIM(CONCAT(a.apellido, ' ', COALESCE(a.nombre, ''))) AS nombre_apellido,
+                               a.id_alumno, 'alumno' AS origen, a.telefono,
+                               an.nombre_anio, dv.nombre_division,
+                               vp.nombre_apellido AS nombre_guardado
+                          FROM alumnos a
+                          LEFT JOIN ventas_personas vp ON vp.dni = a.num_documento
+                          LEFT JOIN anio an ON an.id_anio = a.id_anio
+                          LEFT JOIN division dv ON dv.id_division = a.id_division
+                         WHERE a.activo = 1 AND a.eliminado = 0 AND a.ingreso <= CURDATE()
+
+                        UNION ALL
+
+                        SELECT vp.id_persona, COALESCE(d.dni, '') AS dni,
+                               d.docente AS nombre_apellido, NULL AS id_alumno,
+                               'docente' AS origen, NULL AS telefono,
+                               NULL AS nombre_anio, NULL AS nombre_division,
+                               vp.nombre_apellido AS nombre_guardado
+                          FROM docentes d
+                          LEFT JOIN ventas_personas vp ON vp.dni = d.dni
+                         WHERE d.activo = 1
+                           AND NOT EXISTS (
+                               SELECT 1 FROM alumnos a
+                                WHERE a.num_documento = d.dni
+                                  AND a.activo = 1 AND a.eliminado = 0
+                                  AND a.ingreso <= CURDATE()
+                           )
+
+                        UNION ALL
+
+                        SELECT vp.id_persona, vp.dni, vp.nombre_apellido,
+                               NULL AS id_alumno, vp.origen,
+                               NULL AS telefono, NULL AS nombre_anio,
+                               NULL AS nombre_division,
+                               vp.nombre_apellido AS nombre_guardado
+                          FROM ventas_personas vp
+                         WHERE vp.id_alumno IS NULL
+                           AND NOT EXISTS (
+                               SELECT 1 FROM alumnos a
+                                WHERE a.num_documento = vp.dni
+                           )
+                           AND NOT EXISTS (
+                               SELECT 1 FROM docentes d
+                                WHERE d.dni = vp.dni
+                           )
+                       ) x
+                 WHERE {$filter['sql']}
+                 ORDER BY x.nombre_apellido, x.dni
+                 LIMIT 60";
+        $statement = $db->prepare($sql);
+        $statement->execute($filter['params']);
+        api_success(['items' => $statement->fetchAll(PDO::FETCH_ASSOC) ?: []]);
     }
 
     public static function guardarPersona(): never
@@ -743,7 +808,7 @@ trait VentasConfiguracion
             'persona_encontrada'=>$personId ? 1 : 0,
             'vendidas_previas'=>$sold,
             'ganancia_cobrada_previa'=>round($previousGain,2),
-            'ganancias_unidades_previas'=>min($minimum,$previousGainUnits),
+            'ganancias_unidades_previas'=>$previousGainUnits,
             'unidades_cubiertas'=>$covered,
             'unidades_pendientes_por_cubrir'=>max(0,$minimum-$covered),
             'participacion_completa'=>$covered >= $minimum ? 1 : 0,

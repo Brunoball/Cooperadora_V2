@@ -8,7 +8,7 @@ const {
   createStudent,
   createFamily,
 } = require("./helpers/entities.helper");
-const { suffix, today } = require("./helpers/data.helper");
+const { suffix, today, currentYear } = require("./helpers/data.helper");
 const { loadTestEnv } = require("./helpers/env.helper");
 
 const env = loadTestEnv();
@@ -35,13 +35,13 @@ async function familyFixture(request, count = 3) {
   return { t, catalogs, category, students, family };
 }
 
-async function familyPay(request, f, principal, period) {
+async function familyPay(request, f, principal, period, year = 2026) {
   return ok(request, "cuotas_registrar_pago", {
     token: f.t,
     method: "POST",
     data: {
       id_alumno: principal.id_alumno,
-      anio: 2026,
+      anio: year,
       periodos: [period],
       fecha_pago: today(),
       id_medio_pago: f.catalogs.medio.id_medio_pago,
@@ -142,6 +142,9 @@ test.describe("Familias y descuentos - escenarios profundos", () => {
 
   test("desactivar la regla de hermanos usa base en períodos futuros y reactivarla la restituye", async ({ request }) => {
     const t = token();
+    // Se prueba en el próximo año: el backend conserva el precio histórico
+    // de meses ya comenzados, aunque la regla haya sido desactivada hoy.
+    const futureYear = currentYear() + 1;
     const catalogs = await baseCatalogs(request, t);
     const category = await createCategory(request, t, suffix(), { monto_mensual: 1000, monto_anual: 9000, vigente_desde: "2026-01-01" });
     const rule = await createSiblingRule(request, t, category, { cantidad_hermanos: 2, monto_mensual: 850, monto_anual: 7600, vigente_desde: "2026-01-01" });
@@ -151,12 +154,12 @@ test.describe("Familias y descuentos - escenarios profundos", () => {
     const f = { t, catalogs, category, students: [a, b], family };
 
     await ok(request, "categorias_hermanos_desactivar", { token: t, method: "POST", data: { id: rule.id_cat_hermanos } });
-    const withoutDiscount = await familyPay(request, f, a, 11);
+    const withoutDiscount = await familyPay(request, f, a, 3, futureYear);
     expect(amounts(withoutDiscount)).toEqual([1000, 1000]);
     expect((withoutDiscount.items || []).every((row) => row.tipo_pago !== "DESCUENTO_FAMILIAR")).toBeTruthy();
 
     await ok(request, "categorias_hermanos_reactivar", { token: t, method: "POST", data: { id: rule.id_cat_hermanos } });
-    const restored = await familyPay(request, f, a, 12);
+    const restored = await familyPay(request, f, a, 4, futureYear);
     expect(amounts(restored)).toEqual([850, 850]);
     expect((restored.items || []).every((row) => row.tipo_pago === "DESCUENTO_FAMILIAR")).toBeTruthy();
   });

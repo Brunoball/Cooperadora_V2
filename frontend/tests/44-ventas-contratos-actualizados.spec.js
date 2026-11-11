@@ -49,7 +49,10 @@ test("Ventas UI: nueva venta presenta campos independientes para productos y gan
   ]) expect(modal).toContain(piece);
   const php = back("ventas_ordenes.php");
   expect(php).toContain('objectiveChargeForQuantities');
-  expect(php).toContain('VENTA_GANANCIAS_EXCEDEN_PENDIENTES');
+  // Se permiten ganancias por encima del objetivo: las extra se cobran por unidad.
+  expect(php).not.toContain('VENTA_GANANCIAS_EXCEDEN_PENDIENTES');
+  expect(php).toContain('$extraUnits * $unitPrice');
+  expect(modal).toContain('extraGains');
   expect(php).toContain('cantidad_ganancias');
   // La referencia histórica del bot se conserva al editar, pero ya no se envía desde el modal.
   expect(php).toContain("!array_key_exists('referencia_pago', $body)");

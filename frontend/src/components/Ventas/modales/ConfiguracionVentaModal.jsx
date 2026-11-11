@@ -235,10 +235,10 @@ export default function ConfiguracionVentaModal({ open, initial, products = [], 
         </select>
       </FloatingField>
       <FloatingField label="Fecha de inicio" className="ventas-modal-field">
-        <input type="date" disabled={hasSales} value={form.fecha_inicio} onChange={(e) => set("fecha_inicio", e.target.value)} />
+        <input type="date" value={form.fecha_inicio} onChange={(e) => set("fecha_inicio", e.target.value)} />
       </FloatingField>
       <FloatingField label="Fecha de fin" className="ventas-modal-field">
-        <input type="date" disabled={hasSales} value={form.fecha_fin} onChange={(e) => set("fecha_fin", e.target.value)} />
+        <input type="date" value={form.fecha_fin} onChange={(e) => set("fecha_fin", e.target.value)} />
       </FloatingField>
       <FloatingField label="Fecha de entrega" className="ventas-modal-field">
         <input type="date" value={form.fecha_entrega} onChange={(e) => set("fecha_entrega", e.target.value)} />
@@ -292,7 +292,7 @@ export default function ConfiguracionVentaModal({ open, initial, products = [], 
       <div className="ventas-field--wide">
         <VentasCheckbox checked={Boolean(form.visible_menu)} label="Visible en WhatsApp durante las fechas de venta" onChange={(checked) => set("visible_menu", checked)} />
       </div>
-      {hasSales && <div className="ventas-note ventas-field--wide">Esta venta ya tiene registros: el producto y las fechas están protegidos. Los objetivos y ganancias de alumnos, docentes y terceros se pueden cambiar en cualquier momento. Los pagos anteriores no se modifican.</div>}
+      {hasSales && <div className="ventas-note ventas-field--wide">Esta venta ya tiene registros: el producto principal está protegido. Podés ajustar las fechas (por ejemplo, extender el cierre) siempre que las ventas registradas queden dentro de la vigencia, y cambiar objetivos y ganancias en cualquier momento. Los pagos anteriores no se modifican.</div>}
     </div>
     </EntityTabPane>
     <EntityTabPane active={activeTab === "mensajes"} disableWhenInactive>
