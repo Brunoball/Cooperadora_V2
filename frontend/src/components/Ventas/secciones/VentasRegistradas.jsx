@@ -153,7 +153,45 @@ const valorConImporte = (quantity, amount, quantityLabel, amountLabel) => {
   );
 };
 
+// Tipos que se ofrecen solo al exportar (no cambian el listado ni sus filtros).
+const TIPOS_EXPORTACION = [
+  { value: "todos", label: "Todos los registros", description: "Incluye ventas, ganancias y cualquier otro registro del filtro actual." },
+  { value: "ventas", label: "Solo ventas", description: "Personas con productos para entregar, aunque la orden también incluya ganancias." },
+  { value: "ganancias", label: "Solo ganancias", description: "Registros de ganancias sin productos físicos para retirar." },
+];
+
+// Detectar también productos históricos sin id_producto, igual que la condición
+// de retiro del backend: nombre distinto de GANANCIA y cantidad positiva.
+const tieneProductosParaExportar = (row) => conceptList(row).some(
+  (item) => item.cantidad > 0 && (item.esProducto || !isGainName(item.nombre))
+);
+
+const tipoRegistroExportacion = (row) => {
+  if (tieneProductosParaExportar(row)) return "ventas";
+  if (Number(row?.ganancia_objetivo || 0) > 0 || Number(row?.cantidad_ganancias || 0) > 0 ||
+      conceptList(row).some((item) => !item.esProducto && item.cantidad > 0 && isGainName(item.nombre))) {
+    return "ganancias";
+  }
+  return "otros";
+};
+
+// Se usa para el Excel y el PDF, tanto en la página visible como en todas
+// las páginas consultadas. Las columnas no exportan __tipoExportacion.
+const filtrarSeccionesPorTipo = (secciones, tipo) => {
+  const filtradas = secciones.map((seccion) => ({
+    ...seccion,
+    registros: tipo === "todos" ? seccion.registros : seccion.registros.filter(
+      (registro) => registro.__tipoExportacion === tipo
+    ),
+  }));
+  if (!filtradas.some((seccion) => seccion.registros.length > 0)) {
+    throw new Error("No hay registros del tipo seleccionado con los filtros actuales.");
+  }
+  return filtradas;
+};
+
 const exportRecord = (row) => ({
+  __tipoExportacion: tipoRegistroExportacion(row),
   campania: upper(row.campania_nombre, 150),
   detalle: orderSummary(row).text,
   persona: row.nombre_apellido ? upper(row.nombre_apellido, 160) : "VENTA EN PUERTA",
@@ -162,7 +200,7 @@ const exportRecord = (row) => ({
   ganancia: Number(row.ganancia_objetivo || 0),
   total: Number(row.total || 0),
   estado: stateLabel(row.estado),
-  retiro: !hasDeliverableProducts(row) ? "NO APLICA" : row.estado === "aprobada" ? (yes(row.retirado) ? "RETIRADO" : "PENDIENTE") : "—",
+  retiro: !tieneProductosParaExportar(row) ? "NO APLICA" : row.estado === "aprobada" ? (yes(row.retirado) ? "RETIRADO" : "PENDIENTE") : "—",
   fecha: dateText(row.fecha_venta || row.aprobado_en || row.creado_en),
   observacion: [row.estado === "pendiente" ? "ENCARGO · PAGO PENDIENTE" : "", upper(row.observacion || "", 3000)].filter(Boolean).join(" · "),
 });
@@ -620,7 +658,11 @@ export default function VentasRegistradas({ writable, showFeedback }) {
       <ModalExportarGlobal
         open={exportOpen}
         title="Exportar ventas"
-        subtitle="Elegí el formato y el alcance de las ventas filtradas."
+        subtitle="Elegí qué registros incluir, el alcance y el formato de la exportación."
+        opcionesContenido={TIPOS_EXPORTACION}
+        defaultContenido="todos"
+        transformarSecciones={filtrarSeccionesPorTipo}
+        note="Para entregar solo ventas pagadas y no retiradas, filtrá Pago: PAGADA y Retiro: PENDIENTES antes de exportar. Las cantidades del alcance son previas a la elección del tipo."
         tituloArchivo="Ventas registradas"
         subtituloArchivoActual={exportSubtitle}
         subtituloArchivoTodos={exportSubtitle}
