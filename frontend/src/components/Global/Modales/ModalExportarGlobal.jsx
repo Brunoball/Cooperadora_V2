@@ -1665,6 +1665,9 @@ const ModalExportarGlobal = ({
   // Opcional: solo quienes lo pasan muestran elección de planilla vacía/con datos.
   opcionesContenido = [],
   defaultContenido = "",
+  // Segundo selector opcional; no modifica los modales que no lo utilicen.
+  opcionesTipoRegistro = [],
+  defaultTipoRegistro = "",
   transformarSecciones,
   confirmLabel = "Exportar",
   cancelLabel = "Cancelar",
@@ -1687,6 +1690,7 @@ const ModalExportarGlobal = ({
   const [formato, setFormato] = useState(defaultFormato);
   const [alcance, setAlcance] = useState(defaultAlcance);
   const [contenido, setContenido] = useState(defaultContenido || opcionesContenido[0]?.value || "");
+  const [tipoRegistro, setTipoRegistro] = useState(defaultTipoRegistro || opcionesTipoRegistro[0]?.value || "");
   const [exportando, setExportando] = useState(false);
 
   const seccionesActualesNormalizadas = useMemo(() => {
@@ -1755,8 +1759,9 @@ const ModalExportarGlobal = ({
     if (!isOpen) return;
     setFormato(defaultFormato || "excel");
     setContenido(defaultContenido || opcionesContenido[0]?.value || "");
+    setTipoRegistro(defaultTipoRegistro || opcionesTipoRegistro[0]?.value || "");
     setAlcance(puedeExportarTodos ? (defaultAlcance || ALCANCE_TODOS) : ALCANCE_ACTUAL);
-  }, [defaultAlcance, defaultFormato, defaultContenido, isOpen, puedeExportarTodos]);
+  }, [defaultAlcance, defaultFormato, defaultContenido, defaultTipoRegistro, isOpen, puedeExportarTodos]);
 
   useGlobalModalEscape(isOpen, onClose, {
     canClose: !loading && !exportando,
@@ -1803,21 +1808,21 @@ const ModalExportarGlobal = ({
     try {
       const seccionesBase = await resolverSecciones();
       const secciones = typeof transformarSecciones === "function"
-        ? await transformarSecciones(seccionesBase, contenido)
+        ? await transformarSecciones(seccionesBase, contenido, tipoRegistro)
         : seccionesBase;
       const totalExportado = contarRegistrosSecciones(secciones);
       const subtitulo = alcance === ALCANCE_TODOS ? subtituloArchivoTodos : subtituloArchivoActual;
       const sufijoNombre = alcance === ALCANCE_TODOS ? "todos" : "actual";
 
       if (formato === "pdf" && typeof onExportPdf === "function") {
-        await onExportPdf({ secciones, subtitulo, contenido, nombreArchivo: `${nombreArchivo}_${sufijoNombre}_${contenido || "datos"}` });
+        await onExportPdf({ secciones, subtitulo, contenido, tipoRegistro, nombreArchivo: `${nombreArchivo}_${sufijoNombre}_${contenido || "datos"}${tipoRegistro ? `_${tipoRegistro}` : ""}` });
       } else {
         await exportarDesdeModalGlobal({
           formato,
           titulo: tituloArchivo || title,
           subtitulo,
           secciones,
-          nombreArchivo: `${nombreArchivo}_${sufijoNombre}${opcionesContenido.length ? `_${contenido}` : ""}`,
+          nombreArchivo: `${nombreArchivo}_${sufijoNombre}${opcionesContenido.length ? `_${contenido}` : ""}${opcionesTipoRegistro.length ? `_${tipoRegistro}` : ""}`,
           pdfVariant,
           logoPdfUrl,
         });
@@ -1910,6 +1915,23 @@ const ModalExportarGlobal = ({
                       checked={contenido === opcion.value} disabled={loading || exportando}
                       onChange={() => setContenido(opcion.value)} />
                     <span className="global-exportHistorial-icon is-scope"><FontAwesomeIcon icon={opcion.icon || faFileLines} /></span>
+                    <span><b>{opcion.label}</b><small>{opcion.description}</small></span>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+
+          {opcionesTipoRegistro.length > 0 && (
+            <>
+              <div className="global-exportHistorial-groupTitle">Registros a incluir</div>
+              <div className="global-exportHistorial-options" role="radiogroup" aria-label="Registros a incluir">
+                {opcionesTipoRegistro.map((opcion) => (
+                  <label key={opcion.value} className={`global-exportHistorial-option ${tipoRegistro === opcion.value ? "is-active" : ""}`} data-tone="scope">
+                    <input type="radio" name="tipo_registro_exportar_global" value={opcion.value}
+                      checked={tipoRegistro === opcion.value} disabled={loading || exportando}
+                      onChange={() => setTipoRegistro(opcion.value)} />
+                    <span className="global-exportHistorial-icon is-scope"><FontAwesomeIcon icon={opcion.icon || faList} /></span>
                     <span><b>{opcion.label}</b><small>{opcion.description}</small></span>
                   </label>
                 ))}

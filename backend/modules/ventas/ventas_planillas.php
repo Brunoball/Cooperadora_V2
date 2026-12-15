@@ -327,7 +327,7 @@ trait VentasPlanillas
                   LEFT JOIN (
                       SELECT oi.id_orden,
                              SUM(CASE WHEN oi.id_producto=? THEN oi.cantidad ELSE 0 END) AS cantidad_principal,
-                             SUM(oi.subtotal) AS importe_productos
+                             COALESCE(SUM(CASE WHEN oi.id_producto IS NOT NULL THEN oi.subtotal ELSE 0 END), 0) AS importe_productos
                         FROM ventas_orden_items oi
                         INNER JOIN ventas_ordenes filtered ON filtered.id_orden=oi.id_orden
                        WHERE filtered.id_campania=? AND filtered.estado IN (\'aprobada\',\'pendiente\')

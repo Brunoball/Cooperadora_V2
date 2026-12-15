@@ -6,7 +6,7 @@ import { ModulePage } from "../../Global/ModulePage";
 import GlobalPagination from "../../Global/GlobalPagination";
 import BotonExportarGlobal from "../../Global/Botones/BotonExportarGlobal";
 import ModalExportarGlobal from "../../Global/Modales/ModalExportarGlobal";
-import { crearDocumentoPlanillas, imprimirDocumentoPlanillas, exportarDocumentoPlanillasPdf, filaPlanilla, prepararSeccionesPlanilla } from "../../../utils/planillasDocumento";
+import { crearDocumentoPlanillas, imprimirDocumentoPlanillas, exportarDocumentoPlanillasPdf, filaPlanilla, prepararSeccionesPlanilla, filtrarDatosPlanillaPorTipo, filtrarFilasPlanillaPorTipo } from "../../../utils/planillasDocumento";
 import useGlobalModalEscape from "../../Global/Modales/useGlobalModalEscape";
 import ventasApi from "../api/ventasApi";
 import DocenteResponsableSelector from "./DocenteResponsableSelector";
@@ -41,6 +41,35 @@ const OPCIONES_CONTENIDO = [
   { value: "datos", label: "Planilla con datos", description: "Incluye las unidades, importes y observaciones reales registradas en el sistema." },
 ];
 
+// El filtro de tipo no cambia el listado de pantalla ni los datos guardados.
+// Las ventas mixtas (productos + ganancias) se incluyen en «Solo ventas».
+const OPCIONES_TIPO_REGISTRO = [
+  { value: "todos", label: "Todos los registros", description: "Planilla completa, igual que antes." },
+  { value: "ventas", label: "Solo ventas", description: "Solo personas que tienen productos vendidos y pagados para entregar." },
+  { value: "ganancias", label: "Solo ganancias", description: "Solo personas con ganancias cobradas y sin productos vendidos." },
+];
+
+// El Excel posee además una hoja «Sin asignar». Es posible reconocer los
+// productos pagados allí por cantidad_vendida; no clasificar como ganancias
+// órdenes sin asignar sin desglose (el backend no informa su concepto).
+const prepararExportacionPlanillaPorTipo = (secciones, modo = "datos", tipoRegistro = "todos") => {
+  const filtradas = secciones.map((seccion) => {
+    if (seccion.hoja === "Sin asignar") {
+      return {
+        ...seccion,
+        registros: tipoRegistro === "todos" ? seccion.registros
+          : tipoRegistro === "ventas" ? (seccion.registros || []).filter((r) => Number(r.cantidad_vendida || 0) > 0)
+            : [],
+      };
+    }
+    return { ...seccion, registros: filtrarFilasPlanillaPorTipo(seccion.registros, tipoRegistro) };
+  }).filter((seccion) => tipoRegistro === "todos" || seccion.registros.length > 0);
+  if (!filtradas.some((seccion) => seccion.registros.length > 0 && seccion.hoja !== "Sin asignar")) {
+    throw new Error("No hay personas de este tipo en la planilla seleccionada.");
+  }
+  return prepararSeccionesPlanilla(filtradas, modo);
+};
+
 // Terceros: personas de Ventas que no son alumnos ni docentes (backend).
 const TIPOS = {
   cursos: { plural: "alumnos", hoja: "Alumnos", titulo: "ALUMNOS", buscar: "Buscar alumno o DNI", columna: "Apellido y nombres" },
@@ -69,6 +98,7 @@ export default function Planillas({ writable, showFeedback }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [printMode, setPrintMode] = useState("vacia");
+  const [printRecordType, setPrintRecordType] = useState("todos");
   const [exportData, setExportData] = useState(null);
   useGlobalModalEscape(printOpen, () => setPrintOpen(false));
   const [loading, setLoading] = useState(true);
@@ -290,7 +320,7 @@ export default function Planillas({ writable, showFeedback }) {
     setExportData(null);
   };
 
-  const print = async (modo = "vacia") => {
+  const print = async (modo = "vacia", tipoRegistro = "todos") => {
     // La ventana se abre durante el click, antes de esperar la API.
     // Así los bloqueadores no descartan la impresión.
     const popup = window.open("", "_blank", "width=1100,height=900");
@@ -304,22 +334,25 @@ export default function Planillas({ writable, showFeedback }) {
       const data = await fetchCurrentData();
       if (!data) { popup.close(); return; }
       if (currentRequestKeyRef.current === requestKey) setPreviewResult({ key: requestKey, data });
-      if (!(data.items || []).length) {
+      const dataFiltrada = filtrarDatosPlanillaPorTipo(data, tipoRegistro);
+      if (!(dataFiltrada.items || []).length) {
         popup.close();
-        showFeedback("warning", "No hay registros para imprimir con los filtros seleccionados.");
+        showFeedback("warning", "No hay personas para imprimir con el tipo de registros elegido.");
         return;
       }
-      imprimirDocumentoPlanillas(crearDocumentoPlanillas(data, type, { modo }), popup);
+      imprimirDocumentoPlanillas(crearDocumentoPlanillas(dataFiltrada, type, { modo }), popup);
     } catch (err) {
       popup.close();
       showFeedback("error", err.message);
     }
   };
 
-  const exportarPdfComoImpresion = async ({ contenido = "vacia", nombreArchivo } = {}) => {
+  const exportarPdfComoImpresion = async ({ contenido = "vacia", tipoRegistro = "todos", nombreArchivo } = {}) => {
     if (!exportData) throw new Error("No hay datos de planilla para generar el PDF.");
-    const documento = crearDocumentoPlanillas(exportData, type, { modo: contenido });
-    await exportarDocumentoPlanillasPdf(documento, nombreArchivo || `${exportFileName}_${contenido}`);
+    const datosFiltrados = filtrarDatosPlanillaPorTipo(exportData, tipoRegistro);
+    if (!(datosFiltrados.items || []).length) throw new Error("No hay personas de este tipo para exportar a PDF.");
+    const documento = crearDocumentoPlanillas(datosFiltrados, type, { modo: contenido });
+    await exportarDocumentoPlanillasPdf(documento, nombreArchivo || `${exportFileName}_${contenido}_${tipoRegistro}`);
   };
 
   const previewItems = previewData?.items || [];
@@ -419,7 +452,7 @@ export default function Planillas({ writable, showFeedback }) {
   /* Año permanece en la cabecera; Imprimir y Exportar se adaptan al pie. */
   const yearOptions = (options.anios || []).map((item) => ({ value: String(item.id_anio), label: upper(item.nombre_anio, 80) }));
   const accionesDeshabilitadas = loading || previewLoading || !campaign;
-  const abrirImpresion = () => { setPrintMode("vacia"); setPrintOpen(true); };
+  const abrirImpresion = () => { setPrintMode("vacia"); setPrintRecordType("todos"); setPrintOpen(true); };
 
   return (
     <ModulePage
@@ -735,11 +768,11 @@ export default function Planillas({ writable, showFeedback }) {
 
       {printOpen && createPortal(
         <div className="global-exportHistorial-overlay" role="dialog" aria-modal="true" aria-labelledby="planillas-imprimir-titulo">
-          <form className="global-exportHistorial-modal" onSubmit={(event) => { event.preventDefault(); print(printMode); }}>
+          <form className="global-exportHistorial-modal" onSubmit={(event) => { event.preventDefault(); print(printMode, printRecordType); }}>
             <header className="global-exportHistorial-header">
               <div>
                 <h2 id="planillas-imprimir-titulo">Imprimir planilla</h2>
-                <p>Elegí si querés entregarla vacía a los docentes o imprimir los datos actuales.</p>
+                <p>Elegí los registros que necesitás y si querés la planilla vacía o con datos.</p>
               </div>
               <button type="button" className="global-exportHistorial-close" aria-label="Cerrar" onClick={() => setPrintOpen(false)}>
                 <FontAwesomeIcon icon={faTimes} />
@@ -757,6 +790,17 @@ export default function Planillas({ writable, showFeedback }) {
                   </label>
                 ))}
               </div>
+              <div className="global-exportHistorial-groupTitle">Registros a incluir</div>
+              <div className="global-exportHistorial-options" role="radiogroup" aria-label="Registros para imprimir">
+                {OPCIONES_TIPO_REGISTRO.map((opcion) => (
+                  <label key={opcion.value} className={`global-exportHistorial-option ${printRecordType === opcion.value ? "is-active" : ""}`} data-tone="scope">
+                    <input type="radio" name="tipo_registro_imprimir_planilla" value={opcion.value}
+                      checked={printRecordType === opcion.value} onChange={() => setPrintRecordType(opcion.value)} />
+                    <span className="global-exportHistorial-icon is-scope"><FontAwesomeIcon icon={faFileLines} /></span>
+                    <span><b>{opcion.label}</b><small>{opcion.description}</small></span>
+                  </label>
+                ))}
+              </div>
             </section>
             <footer className="global-exportHistorial-footer">
               <button type="button" className="global-exportHistorial-action global-exportHistorial-action--secondary" onClick={() => setPrintOpen(false)}>Cancelar</button>
@@ -769,10 +813,12 @@ export default function Planillas({ writable, showFeedback }) {
       <ModalExportarGlobal
         open={exportOpen}
         title="Exportar planilla"
-        subtitle="Elegí si necesitás una planilla vacía para los docentes o una con los datos registrados."
+        subtitle="Elegí si querés todos los registros, solo ventas o solo ganancias, y el formato de la planilla."
         opcionesContenido={OPCIONES_CONTENIDO}
         defaultContenido="vacia"
-        transformarSecciones={prepararSeccionesPlanilla}
+        opcionesTipoRegistro={OPCIONES_TIPO_REGISTRO}
+        defaultTipoRegistro="todos"
+        transformarSecciones={prepararExportacionPlanillaPorTipo}
         tituloArchivo={exportCampaignName ? `Planilla de ventas · ${exportCampaignName}` : "Planilla de ventas"}
         subtituloArchivoActual={exportSubtitle}
         nombreArchivo={exportFileName}
@@ -784,6 +830,7 @@ export default function Planillas({ writable, showFeedback }) {
         alcanceActualDescription="Exporta todos los registros que coinciden con los filtros seleccionados."
         totalLabelSingular="registro en la planilla"
         totalLabelPlural="registros en la planilla"
+        note="Los números del alcance son previos al filtro. Solo ventas requiere unidades efectivamente pagadas; las ganancias pendientes por objetivo no se cuentan como cobradas."
         onClose={closeExport}
         onSuccess={(message) => showFeedback("success", message)}
         onError={(message) => showFeedback("error", message)}

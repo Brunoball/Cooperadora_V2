@@ -8,7 +8,9 @@ import { escapeHtml, money } from "../components/Ventas/ventasUtils";
 const BOT_WHATSAPP = "3564 665050";
 // Se deja lugar al encabezado repetido, al TOTAL COBRADO y al pie de cada hoja A4.
 const ALUMNOS_POR_HOJA = 36;
-const DOCENTES_POR_HOJA = 42;
+// Con 42 filas el listado de docentes se desborda de los 287 mm de la hoja A4
+// y overflow:hidden recorta registros y subtotales. Usar un máximo seguro.
+const DOCENTES_POR_HOJA = 36;
 
 // Docentes y Terceros comparten la misma hoja de listado; sólo cambian los textos.
 const LISTADOS = {
@@ -68,6 +70,31 @@ export function resumirObservacionesPlanilla(valor) {
   const maximo = 95; // Evita que la columna o la impresión se vuelvan un chorizo.
   if (texto.length <= maximo) return texto;
   return `${texto.slice(0, maximo - 1).trimEnd()}…`;
+}
+
+// No se consulta ni modifica el estado de la venta: el filtrado se realiza
+// sobre la foto que devolvió la API, incluso para campañas ya cerradas.
+// La planilla agrupa por persona, no por orden. «Solo ganancias» significa
+// persona con ganancias COBRADAS, sin unidades de productos vendidas.
+// No usar ganancia_pendiente: casi cualquier alumno sin vender tiene objetivo.
+export function filtrarFilasPlanillaPorTipo(filas, tipoRegistro = "todos") {
+  const items = Array.isArray(filas) ? filas : [];
+  if (tipoRegistro === "todos") return items;
+  if (tipoRegistro !== "ventas" && tipoRegistro !== "ganancias") {
+    throw new Error("El tipo de registros seleccionado no es válido.");
+  }
+  return items.filter((row) => {
+    const vendidas = Number(row.cantidad_vendida ?? row.vendidas ?? 0);
+    if (tipoRegistro === "ventas") return vendidas > 0;
+    const gananciaCobrada = Number(row.ganancia_cobrada ?? row.gananciaCobrada ?? 0);
+    return vendidas <= 0 && gananciaCobrada > 0;
+  });
+}
+
+// Se genera una copia: ni la vista ni los totales originales se modifican.
+export function filtrarDatosPlanillaPorTipo(data, tipoRegistro = "todos") {
+  if (!data || tipoRegistro === "todos") return data;
+  return { ...data, items: filtrarFilasPlanillaPorTipo(data.items, tipoRegistro) };
 }
 
 // Las tres salidas (pantalla, impresión y Excel) usan estas proyecciones.
@@ -283,6 +310,11 @@ export async function exportarDocumentoPlanillasPdf(documento, nombreArchivo = "
     if (document.fonts?.ready) await document.fonts.ready;
     const pdf = new window.jspdf.jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
     const hojas = [...host.querySelectorAll(".legacy-sheet")];
+    // Seguridad: nunca generar un PDF que oculte registros por desbordamiento.
+    const paginaDesbordada = hojas.findIndex((hoja) => hoja.scrollHeight > hoja.clientHeight + 2);
+    if (paginaDesbordada !== -1) {
+      throw new Error(`La página ${paginaDesbordada + 1} supera el tamaño A4. Revisá la cantidad de filas antes de exportar.`);
+    }
     for (let i = 0; i < hojas.length; i += 1) {
       const canvas = await window.html2canvas(hojas[i], {
         scale: 1.6,
