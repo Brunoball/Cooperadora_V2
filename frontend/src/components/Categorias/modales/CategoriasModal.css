@@ -21,8 +21,14 @@
   align-items: end;
 }
 
-.categorias-discount-panel__body {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.entity-form__grid.categorias-discount-panel__body {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.categorias-discount-form .categorias-discount-panel__body select {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
 }
 
 .categorias-info-content {
@@ -41,7 +47,41 @@
     width: 100%;
   }
 
-  .categorias-discount-panel__body {
+}
+
+@media (max-width: 550px) {
+  .entity-form__grid.categorias-discount-panel__body {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 551px) and (max-width: 799px) {
+  .entity-form__grid.categorias-discount-panel__body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.entity-form__grid.categorias-tarifa-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 14px;
+}
+
+.categorias-tarifa-fields > .entity-field {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+
+.categorias-tarifa-fields > .entity-field:first-child {
+  flex: 1.5 1 250px;
+}
+
+.categorias-tarifa-fields > [role="alert"] {
+  flex: 1 1 100%;
+}
+
+@media (max-width: 799px) {
+  .categorias-tarifa-fields > .entity-field:first-child {
+    flex-basis: 100%;
   }
 }

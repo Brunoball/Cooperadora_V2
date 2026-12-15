@@ -51,13 +51,12 @@
 }
 
 .categorias-discountsGrid > :nth-child(3),
-.categorias-discountsGrid > :nth-child(5),
 .categorias-discountsGrid > :nth-child(4) {
   justify-content: flex-end;
   text-align: right;
 }
 
-.categorias-discountsGrid > :not(:first-child):not(:nth-child(3)):not(:nth-child(4)):not(:nth-child(5)) {
+.categorias-discountsGrid > :not(:first-child):not(:nth-child(3)):not(:nth-child(4)) {
   justify-content: center;
   text-align: center;
 }

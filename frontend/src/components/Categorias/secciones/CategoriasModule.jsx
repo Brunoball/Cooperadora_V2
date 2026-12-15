@@ -177,7 +177,7 @@ function CategoryForm({ form, setForm, activeTab, onTabChange }) {
   );
 }
 
-function SiblingForm({ form, setForm, categories }) {
+function SiblingForm({ form, setForm, categories, onGeneralRate }) {
   const update = (key, value) =>
     setForm((current) => ({ ...current, [key]: value }));
   const editing = Boolean(form.id_cat_hermanos);
@@ -192,7 +192,7 @@ function SiblingForm({ form, setForm, categories }) {
         tag={editing ? "Actualización" : "Nueva regla"}
         standalone
         bodyClassName="entity-form__grid categorias-discount-panel__body"
-        hint="El monto es por alumno. Cuotas usa automáticamente esta regla cuando la familia tiene exactamente esa cantidad de alumnos."
+        hint="Ingresá pesos enteros por alumno. La regla se usa solo si coincide la cantidad de hermanos."
       >
         <FloatingField label="Categoría *" active={Boolean(form.id_cat_monto)}>
           <select
@@ -219,6 +219,15 @@ function SiblingForm({ form, setForm, categories }) {
             onChange={(event) =>
               update("cantidad_hermanos", onlyDigits(event.target.value, 2))
             }
+            required
+          />
+        </FloatingField>
+        <FloatingField label="Vigente desde *" active>
+          <input
+            type="date"
+            value={form.vigente_desde}
+            max={dateToday()}
+            onChange={(event) => update("vigente_desde", event.target.value)}
             required
           />
         </FloatingField>
@@ -252,17 +261,11 @@ function SiblingForm({ form, setForm, categories }) {
         </FloatingField>
         <FloatingField label="Matrícula por alumno" active={Boolean(form.monto_matricula)}>
           <input inputMode="numeric" placeholder=" " value={form.monto_matricula || ""}
-            onChange={(e) => update("monto_matricula", onlyDigits(e.target.value, 10))} />
-        </FloatingField>
-        <small>Dejá matrícula vacía para usar la tarifa general. Ingresá pesos enteros.</small>
-        <FloatingField label="Vigente desde *" active>
-          <input
-            type="date"
-            value={form.vigente_desde}
-            max={dateToday()}
-            onChange={(event) => update("vigente_desde", event.target.value)}
-            required
-          />
+            onChange={(e) => {
+              const amount = onlyDigits(e.target.value, 10);
+              update("monto_matricula", amount);
+              if (!amount && form.monto_matricula) onGeneralRate();
+            }} />
         </FloatingField>
       </EntityFormPanel>
     </div>
@@ -344,20 +347,28 @@ export default function CategoriasModule({ section = "categorias" }) {
     setCategoryTab(CATEGORY_TAB_GENERAL);
     setCategoryModalOpen(true);
   };
+  const showGeneralRate = () => {
+    setFeedback({
+      type: "info",
+      message: "Si dejás la matrícula vacía, se aplicará la tarifa general por alumno.",
+      duration: 4200,
+    });
+  };
   const openNewSibling = () => {
-    setFeedback(null);
+    showGeneralRate();
     setSiblingForm(emptySiblingForm());
     setSiblingModalOpen(true);
   };
   const openEditSibling = (item) => {
-    setFeedback(null);
+    if (item.monto_matricula == null || item.monto_matricula === "") showGeneralRate();
+    else setFeedback(null);
     setSiblingForm({
       id_cat_hermanos: item.id_cat_hermanos,
       id_cat_monto: String(item.id_cat_monto),
       cantidad_hermanos: String(item.cantidad_hermanos),
       monto_mensual: String(item.monto_mensual),
       monto_anual: String(item.monto_anual),
-      monto_matricula: item.monto_matricula == null ? "" : String(Number(item.monto_matricula)),
+      monto_matricula: item.monto_matricula == null || item.monto_matricula === "" ? "" : String(Number(item.monto_matricula)),
       vigente_desde: dateToday(),
     });
     setSiblingModalOpen(true);
@@ -652,7 +663,7 @@ export default function CategoriasModule({ section = "categorias" }) {
               "Hermanos",
               { label: "Mensual / alumno", align: "right" },
               { label: "Anual / alumno", align: "right" },
-              { label: "Matrícula / alumno", align: "right" },
+              { label: "Matrícula / alumno", align: "center" },
               "Último cambio",
               "Estado",
               "Acciones",
@@ -687,8 +698,10 @@ export default function CategoriasModule({ section = "categorias" }) {
                 <div className="mov-gridCell is-right is-strong categorias-money-cell">
                   {money(item.monto_anual)}
                 </div>
-                <div className="mov-gridCell is-right is-strong categorias-money-cell">
-                  {item.monto_matricula == null ? "General" : money(item.monto_matricula)}
+                <div className="mov-gridCell is-center categorias-money-cell">
+                  <span className="mov-chip">
+                    {item.monto_matricula == null ? "General" : money(item.monto_matricula)}
+                  </span>
                 </div>
                 <div className="mov-gridCell is-center">
                   {formatDate(item.ultimo_cambio || item.actualizado_en)}
@@ -773,6 +786,7 @@ export default function CategoriasModule({ section = "categorias" }) {
         <SiblingForm
           form={siblingForm}
           setForm={setSiblingForm}
+          onGeneralRate={showGeneralRate}
           categories={categories}
         />
       </CrudModal>
@@ -909,7 +923,7 @@ export function Tarifas() {
   const rows = item?.historial || [];
   return <>
     <ModulePage className="categorias-page" title="Tarifas" description="Precio general de matrícula por alumno." filters={[]} canCreate={false}>
-      <ModuleFeedback type={error ? "error" : "success"} message={form ? "" : error || notice} onClose={() => { setError(""); setNotice(""); }} />
+      <ModuleFeedback type={error ? "error" : "success"} message={error || (form ? "" : notice)} onClose={() => { setError(""); setNotice(""); }} />
       <GlobalDivTable className="categorias-table" bodyClassName="entity-table-wrap" gridClassName="categorias-tarifasGrid"
         ariaLabel="Tarifas" loading={!item && !error} loadingLabel="Cargando tarifas..." skeletonRows={1}
         columns={["Concepto", {label:"Importe por alumno",align:"right"}, "Último cambio", "Acciones"]}>
@@ -926,11 +940,10 @@ export function Tarifas() {
     </ModulePage>
     <CrudModal open={Boolean(form)} title="Editar tarifa" subtitle="La matrícula del ciclo usa el valor vigente al 1 de enero de ese año."
       modalClassName="categorias-modal categorias-modal--form" saving={saving} onClose={() => {setForm(null);setError("");}} onSubmit={save} submitLabel="Guardar cambios">
-      {form && <div className="entity-form"><EntityFormPanel standalone tabValue="tarifa" title="Matrícula general" icon={faWallet} bodyClassName="entity-form__grid">
+      {form && <div className="entity-form"><EntityFormPanel standalone tabValue="tarifa" title="Matrícula general" icon={faWallet} bodyClassName="entity-form__grid categorias-tarifa-fields">
         <FloatingField label="Nombre visible" active={Boolean(form.nombre)}><input required maxLength={60} value={form.nombre} onChange={e=>setForm({...form,nombre:e.target.value})}/></FloatingField>
         <FloatingField label="Importe por alumno" active={Boolean(form.monto)}><input required inputMode="numeric" pattern="[1-9][0-9]*" value={form.monto} onChange={e=>setForm({...form,monto:onlyDigits(e.target.value,10)})}/></FloatingField>
         <FloatingField label="Vigente desde" active><input required type="date" max={dateToday()} value={form.vigente_desde} onChange={e=>setForm({...form,vigente_desde:e.target.value})}/></FloatingField>
-        {error && <span role="alert">{error}</span>}
       </EntityFormPanel></div>}
     </CrudModal>
     <InfoModal open={history} title="Historial de precios" subtitle={item?.nombre} onClose={()=>showHistory(false)} modalClassName="categorias-info-modal">
