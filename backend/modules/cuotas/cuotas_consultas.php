@@ -393,6 +393,10 @@ abstract class CuotasConsultas extends CuotasSoporte
         // del mes, para incluir hermanos ingresados en cualquier fecha del mismo.
         $referenceDate = self::fechaReferenciaPeriodo($year, $periodId);
         $familyCutoffDate = self::fechaCorteIngresoPeriodo($year, $periodId);
+        if ($periodId === self::MES_MATRICULA) {
+            $familyCutoffDate = min($familyCutoffDate, date('Y-m-d'));
+            $registrationRates = self::tarifasMatricula($db, $referenceDate);
+        }
         $familyDataAtDate = static function (int $familyId) use ($familyMembers, $familyCutoffDate): array {
             if ($familyId <= 0) return ['count' => 1, 'members' => [], 'targets' => []];
             $eligible = [];
@@ -509,7 +513,8 @@ abstract class CuotasConsultas extends CuotasSoporte
 
             if ($periodId === self::MES_MATRICULA) {
                 $base = round($registration, 2);
-                $suggested = $base;
+                $familyCount = in_array((int)$row['id_alumno'], $familyAtDate['targets'], true) ? count($familyAtDate['targets']) : 1;
+                $suggested = ($registrationRates[$categoryId.':'.$familyCount] ?? 0) ?: $base;
             } elseif (self::esMensual($periodId)) {
                 $base = self::precioHistoricoBaseDesdeFilas(
                     $baseHistories[$categoryId] ?? [],
@@ -904,6 +909,8 @@ abstract class CuotasConsultas extends CuotasSoporte
 
         $members = self::miembrosFamilia($db, $student['id_familia'] !== null ? (int)$student['id_familia'] : null);
         foreach ($members as &$member) {
+            $key = $member['id_cat_monto'].':'.$amounts['family_count_by_period'][self::MES_MATRICULA];
+            $member['matricula'] = ($amounts['registration_rates'][$key] ?? 0) ?: $amounts['montos_base_por_periodo'][self::MES_MATRICULA];
             $memberPayments = self::pagosAlumnoAnio($db, (int)$member['id_alumno'], $year);
             $member['periodos'] = [];
             foreach ($periodCatalog as $period) {

@@ -17,6 +17,7 @@ function register_cuotas_routes(Router $router): void
     $router->register('cuotas_registrar_pagos', 'POST', [Cuotas::class, 'registrarPagos'], true);
     $router->register('cuotas_condonar_pago', 'POST', [Cuotas::class, 'condonarPago'], true);
     $router->register('cuotas_eliminar_pago', 'POST', [Cuotas::class, 'eliminarPago'], true);
+    $router->register('cuotas_tarifa_matricula', 'GET', [Cuotas::class, 'tarifaMatricula'], true);
     $router->register('cuotas_actualizar_matricula', 'POST', [Cuotas::class, 'actualizarMatricula'], true);
 
     // Compatibilidad con versiones previas del módulo V2.

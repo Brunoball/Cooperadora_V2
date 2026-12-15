@@ -8,6 +8,7 @@ import Familias from "./components/Alumnos/secciones/Familias";
 import Ingresantes from "./components/Alumnos/secciones/Ingresantes";
 import Cuotas from "./components/Cuotas/Cuotas";
 import Categorias from "./components/Categorias/Categorias";
+import { Tarifas } from "./components/Categorias/secciones/CategoriasModule";
 import DescuentosFamiliares from "./components/Categorias/secciones/DescuentosFamiliares";
 import Ingresos from "./components/Contable/secciones/Ingresos";
 import Egresos from "./components/Contable/secciones/Egresos";
@@ -181,6 +182,7 @@ export default function App() {
           <Route path="/alumnos/egresados" element={<Navigate to="/alumnos/listado" replace />} />
 
           <Route path="/cuotas" element={<Cuotas />} />
+          <Route path="/categorias/tarifas" element={<Tarifas />} />
           <Route path="/categorias" element={<Categorias />} />
           <Route
             path="/categorias/descuentos"

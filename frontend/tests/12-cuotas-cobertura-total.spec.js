@@ -210,6 +210,25 @@ test.describe("Cuotas - variantes completas", () => {
     expect(Number(remaining.items[0].id_mes)).toBe(16);
   });
 
+  test("Tarifas devuelve nombre, importe general e historial de matrícula en orden descendente", async ({ request }) => {
+    const tarifa = await ok(request, "cuotas_tarifa_matricula", { token: token(), method: "GET" });
+    expect(tarifa.nombre).toMatch(/\S/);
+    expect(tarifa.monto).not.toBeNull();
+    expect(String(tarifa.monto)).toMatch(/^\d+$/);
+    expect(Array.isArray(tarifa.historial)).toBe(true);
+    let anterior = "";
+    for (const cambio of tarifa.historial) {
+      expect(Number(cambio.id_mes)).toBe(14);
+      expect(cambio.fecha_cambio).toMatch(/^\d{4}-\d{2}-\d{2}/);
+      expect(Number(cambio.monto_nuevo)).toBeGreaterThanOrEqual(0);
+      if (anterior) expect(cambio.fecha_cambio <= anterior).toBe(true);
+      anterior = cambio.fecha_cambio;
+    }
+    if (tarifa.historial.length) {
+      expect(Number(tarifa.historial[0].monto_nuevo)).toBe(Number(tarifa.monto));
+    }
+  });
+
   test("matrícula se cobra como período independiente", async ({ request }) => {
     // Matrícula referencia el 01/01 del ciclo; el alumno debe existir desde esa fecha.
     const f = await fixture(request, { ingreso: "2026-01-01" });

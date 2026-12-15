@@ -131,11 +131,15 @@ test("Planillas: buscador integral, curso automático y descomposición contable
   expect(source).toContain('key: "gananciaCobrada"');
   expect(source).toContain('key: "productos"');
   expect(source).toContain('key: "cobrado"');
-  expect(source).toContain('imprimirDocumentoPlanillas(crearDocumentoPlanillas(data, type, { modo }), popup)');
-  expect(source).toContain('transformarSecciones={prepararSeccionesPlanilla}');
+  expect(source).toContain('const dataFiltrada = filtrarDatosPlanillaPorTipo(data, tipoRegistro)');
+  expect(source).toContain('imprimirDocumentoPlanillas(crearDocumentoPlanillas(dataFiltrada, type, { modo }), popup)');
+  expect(source).toContain('const datosFiltrados = filtrarDatosPlanillaPorTipo(exportData, tipoRegistro)');
+  expect(source).toContain('const documento = crearDocumentoPlanillas(datosFiltrados, type, { modo: contenido })');
+  expect(source).toContain('filtrarFilasPlanillaPorTipo(seccion.registros, tipoRegistro)');
+  expect(source).toContain('transformarSecciones={prepararExportacionPlanillaPorTipo}');
   expect(source).toContain('defaultContenido="vacia"');
   expect(document).toContain('prepararSeccionesPlanilla');
-  expect(source).toContain('exportarDocumentoPlanillasPdf(documento, nombreArchivo || `${exportFileName}_${contenido}`)');
+  expect(source).toContain('exportarDocumentoPlanillasPdf(documento, nombreArchivo || `${exportFileName}_${contenido}_${tipoRegistro}`)');
   expect(document).toContain('function hojaCurso(');
   expect(document).toContain('function hojaDocentes(');
   expect(document).toContain('f.gananciaCobrada');

@@ -115,6 +115,15 @@ final class Cuotas extends CuotasRegistros
         );
     }
 
+    public static function tarifaMatricula(): never
+    {
+        $db = auth_context()['db'];
+        $item = $db->query("SELECT COALESCE(nombre_visible, 'Matrícula') AS nombre, monto FROM meses WHERE id_mes = 14")->fetch(PDO::FETCH_ASSOC);
+        if (!$item) api_error('Falta la matrícula.', 'PERIODO_INVALIDO', 404);
+        $item['historial'] = $db->query('SELECT * FROM meses_historial WHERE id_mes = 14 ORDER BY fecha_cambio DESC, id_hist DESC')->fetchAll(PDO::FETCH_ASSOC);
+        api_success($item);
+    }
+
     public static function actualizarMatricula(): never
     {
         $auth = require_admin();

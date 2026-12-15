@@ -116,6 +116,7 @@ trait CategoriasConsultas
             'id_cat_hermanos' => (int)$row['id_cat_hermanos'],
             'id_cat_monto' => (int)$row['id_cat_monto'],
             'categoria' => (string)$row['nombre_categoria'],
+            'monto_matricula' => $row['monto_matricula'] ?? null,
             'cantidad_hermanos' => (int)$row['cantidad_hermanos'],
             'monto_mensual' => (float)$row['monto_mensual'],
             'monto_anual' => (float)$row['monto_anual'],

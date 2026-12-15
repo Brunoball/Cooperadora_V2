@@ -333,15 +333,6 @@ export default function Cuotas() {
     }
   };
 
-  const updateRegistration = async (amount) => {
-    try {
-      await cuotasApi.actualizarMatricula(amount);
-      showFeedback("success", "Monto global de matrícula actualizado.");
-    } catch (err) {
-      showFeedback("error", err.message || "No se pudo actualizar la matrícula.");
-      throw err;
-    }
-  };
 
   const openDelete = async (row) => {
     setDeleteLoading(true);
@@ -750,7 +741,6 @@ export default function Cuotas() {
         onReloadContext={({ anio: nextYear, fecha_pago: date }) =>
           loadPaymentContext({ row: paymentModal.row, year: nextYear, date })
         }
-        onUpdateMatricula={updateRegistration}
       />
 
       <ModalEliminarGlobal

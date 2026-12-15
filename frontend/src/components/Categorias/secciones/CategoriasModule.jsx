@@ -78,6 +78,7 @@ const emptySiblingForm = () => ({
   cantidad_hermanos: "2",
   monto_mensual: "",
   monto_anual: "",
+  monto_matricula: "",
   vigente_desde: dateToday(),
 });
 
@@ -249,6 +250,11 @@ function SiblingForm({ form, setForm, categories }) {
             required
           />
         </FloatingField>
+        <FloatingField label="Matrícula por alumno" active={Boolean(form.monto_matricula)}>
+          <input inputMode="numeric" placeholder=" " value={form.monto_matricula || ""}
+            onChange={(e) => update("monto_matricula", onlyDigits(e.target.value, 10))} />
+        </FloatingField>
+        <small>Dejá matrícula vacía para usar la tarifa general. Ingresá pesos enteros.</small>
         <FloatingField label="Vigente desde *" active>
           <input
             type="date"
@@ -351,6 +357,7 @@ export default function CategoriasModule({ section = "categorias" }) {
       cantidad_hermanos: String(item.cantidad_hermanos),
       monto_mensual: String(item.monto_mensual),
       monto_anual: String(item.monto_anual),
+      monto_matricula: item.monto_matricula == null ? "" : String(Number(item.monto_matricula)),
       vigente_desde: dateToday(),
     });
     setSiblingModalOpen(true);
@@ -645,6 +652,7 @@ export default function CategoriasModule({ section = "categorias" }) {
               "Hermanos",
               { label: "Mensual / alumno", align: "right" },
               { label: "Anual / alumno", align: "right" },
+              { label: "Matrícula / alumno", align: "right" },
               "Último cambio",
               "Estado",
               "Acciones",
@@ -678,6 +686,9 @@ export default function CategoriasModule({ section = "categorias" }) {
                 </div>
                 <div className="mov-gridCell is-right is-strong categorias-money-cell">
                   {money(item.monto_anual)}
+                </div>
+                <div className="mov-gridCell is-right is-strong categorias-money-cell">
+                  {item.monto_matricula == null ? "General" : money(item.monto_matricula)}
                 </div>
                 <div className="mov-gridCell is-center">
                   {formatDate(item.ultimo_cambio || item.actualizado_en)}
@@ -838,6 +849,7 @@ export default function CategoriasModule({ section = "categorias" }) {
                 historyModal.type === "hermanos"
                   ? [
                       { label: "Mensual actual", value: money(historyModal.item.monto_mensual) },
+                      { label: "Matrícula", value: historyModal.item.monto_matricula == null ? "General" : money(historyModal.item.monto_matricula) },
                       { label: "Anual actual", value: money(historyModal.item.monto_anual) },
                       { label: "Hermanos", value: historyModal.item.cantidad_hermanos },
                     ]
@@ -853,7 +865,7 @@ export default function CategoriasModule({ section = "categorias" }) {
                 history.map((entry) => (
                   <InfoRow
                     key={entry.id_historico || entry.id_hist}
-                    title={`${entry.tipo === "MENSUAL" ? "MENSUAL" : "ANUAL"}: ${money(entry.precio_nuevo)}`}
+                    title={entry.tipo === "MATRICULA" ? "Matrícula · " + (Number(entry.precio_nuevo) ? money(entry.precio_nuevo) : "General") : entry.tipo + " · " + money(entry.precio_nuevo)}
                     detail={`Anterior: ${entry.precio_anterior == null ? "—" : money(entry.precio_anterior)}`}
                     meta={formatDate(entry.fecha_cambio)}
                   />
@@ -867,4 +879,64 @@ export default function CategoriasModule({ section = "categorias" }) {
       </InfoModal>
     </>
   );
+}
+
+export function Tarifas() {
+  const [item, setItem] = useState(null);
+  const [form, setForm] = useState(null);
+  const [history, showHistory] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const load = useCallback(async () => {
+    try { setItem(await categoriasApi.tarifa()); }
+    catch (e) { setError(e.message); }
+  }, []);
+  React.useEffect(() => { load(); }, [load]);
+  const save = async (event) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await categoriasApi.guardarTarifa(form);
+      setForm(null);
+      setNotice("Tarifa guardada.");
+      await load();
+    } catch (e) { setError(e.message); }
+    finally { setSaving(false); }
+  };
+  const rows = item?.historial || [];
+  return <>
+    <ModulePage className="categorias-page" title="Tarifas" description="Precio general de matrícula por alumno." filters={[]} canCreate={false}>
+      <ModuleFeedback type={error ? "error" : "success"} message={form ? "" : error || notice} onClose={() => { setError(""); setNotice(""); }} />
+      <GlobalDivTable className="categorias-table" bodyClassName="entity-table-wrap" gridClassName="categorias-tarifasGrid"
+        ariaLabel="Tarifas" loading={!item && !error} loadingLabel="Cargando tarifas..." skeletonRows={1}
+        columns={["Concepto", {label:"Importe por alumno",align:"right"}, "Último cambio", "Acciones"]}>
+        {item && <div role="row" className="mov-gridTable mov-gridTable--row global-divTable__row entity-table-row categorias-tarifasGrid">
+          <div className="mov-gridCell is-strong"><span className="mov-categoryChip">{item.nombre}</span></div>
+          <div className="mov-gridCell is-right is-strong categorias-money-cell">{money(item.monto)}</div>
+          <div className="mov-gridCell is-center">{formatDate(rows[0]?.fecha_cambio)}</div>
+          <div className="mov-gridCell mov-gridCell--actions"><div className="mov-actionsInline">
+            <button type="button" className="mov-iconBtn" title="Historial de precios" onClick={() => showHistory(true)}><FontAwesomeIcon icon={faClockRotateLeft}/></button>
+            {canWrite() && <button type="button" className="mov-iconBtn" title="Editar tarifa" onClick={() => { setError(""); setForm({nombre:item.nombre,monto:String(item.monto),vigente_desde:dateToday()}); }}><FontAwesomeIcon icon={faPen}/></button>}
+          </div></div>
+        </div>}
+      </GlobalDivTable>
+    </ModulePage>
+    <CrudModal open={Boolean(form)} title="Editar tarifa" subtitle="La matrícula del ciclo usa el valor vigente al 1 de enero de ese año."
+      modalClassName="categorias-modal categorias-modal--form" saving={saving} onClose={() => {setForm(null);setError("");}} onSubmit={save} submitLabel="Guardar cambios">
+      {form && <div className="entity-form"><EntityFormPanel standalone tabValue="tarifa" title="Matrícula general" icon={faWallet} bodyClassName="entity-form__grid">
+        <FloatingField label="Nombre visible" active={Boolean(form.nombre)}><input required maxLength={60} value={form.nombre} onChange={e=>setForm({...form,nombre:e.target.value})}/></FloatingField>
+        <FloatingField label="Importe por alumno" active={Boolean(form.monto)}><input required inputMode="numeric" pattern="[1-9][0-9]*" value={form.monto} onChange={e=>setForm({...form,monto:onlyDigits(e.target.value,10)})}/></FloatingField>
+        <FloatingField label="Vigente desde" active><input required type="date" max={dateToday()} value={form.vigente_desde} onChange={e=>setForm({...form,vigente_desde:e.target.value})}/></FloatingField>
+        {error && <span role="alert">{error}</span>}
+      </EntityFormPanel></div>}
+    </CrudModal>
+    <InfoModal open={history} title="Historial de precios" subtitle={item?.nombre} onClose={()=>showHistory(false)} modalClassName="categorias-info-modal">
+      <InfoSection title="Cambios registrados" icon={faClockRotateLeft} badge={rows.length}>
+        {rows.length ? rows.map(r=><InfoRow key={r.id_hist} title={money(r.monto_nuevo)} detail={"Anterior · " + (r.monto_anterior == null ? "—" : money(r.monto_anterior))} meta={formatDate(r.fecha_cambio)}/>) : <InfoEmpty>Sin cambios registrados.</InfoEmpty>}
+      </InfoSection>
+    </InfoModal>
+  </>;
 }

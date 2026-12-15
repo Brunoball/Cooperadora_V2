@@ -67,7 +67,7 @@ abstract class CuotasSoporte
     protected static function periodosCatalogo(PDO $db): array
     {
         $statement = $db->query(
-            'SELECT id_mes, nombre, monto
+            'SELECT id_mes, COALESCE(nombre_visible, nombre) AS nombre, monto
              FROM meses
              WHERE id_mes NOT IN (1, 2)
              ORDER BY CASE
@@ -467,6 +467,20 @@ abstract class CuotasSoporte
         ];
     }
 
+    protected static function tarifasMatricula(PDO $db, string $date): array
+    {
+        $st = $db->prepare("SELECT c.id_cat_monto, c.cantidad_hermanos, h.precio_nuevo
+            FROM categoria_hermanos c JOIN categoria_hermanos_historial h ON h.id_cat_hermanos=c.id_cat_hermanos
+            WHERE c.activo=1 AND h.tipo='MATRICULA' AND h.fecha_cambio <= ?
+            ORDER BY h.fecha_cambio, h.id_hist");
+        $st->execute([$date . ' 23:59:59']);
+        $rates = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $rates[$row['id_cat_monto'].':'.$row['cantidad_hermanos']] = (float)$row['precio_nuevo'];
+        }
+        return $rates;
+    }
+
     protected static function montosAlumno(PDO $db, array $student, int $year): array
     {
         $category = self::categoriaMontoAlumno($db, $student);
@@ -590,17 +604,24 @@ abstract class CuotasSoporte
             $registrationDate,
             $registrationCurrent
         );
-        $amounts[self::MES_MATRICULA] = $registration;
+        $ids = self::idsFamiliaActivaActualEnFecha($db, $familyId, min(date('Y-m-d'), $registrationDate));
+        $principal = (int)$student['id_alumno'];
+        if (!in_array($principal, $ids, true)) $ids = [$principal];
+        $n = count($ids);
+        $rates = $n > 1 ? self::tarifasMatricula($db, $registrationDate) : [];
+        $price = ($rates[$category['id_cat_monto'].':'.$n] ?? 0) ?: $registration;
+        $amounts[self::MES_MATRICULA] = $price;
         $baseAmounts[self::MES_MATRICULA] = $registration;
-        $familyCountByPeriod[self::MES_MATRICULA] = 1;
-        $familyMemberIdsByPeriod[self::MES_MATRICULA] = [(int)$student['id_alumno']];
-        $familyTargetIdsByPeriod[self::MES_MATRICULA] = [(int)$student['id_alumno']];
+        $familyCountByPeriod[self::MES_MATRICULA] = $n;
+        $familyMemberIdsByPeriod[self::MES_MATRICULA] = $ids;
+        $familyTargetIdsByPeriod[self::MES_MATRICULA] = $ids;
         $familyRuleByPeriod[self::MES_MATRICULA] = null;
-        $familyDiscountByPeriod[self::MES_MATRICULA] = false;
+        $familyDiscountByPeriod[self::MES_MATRICULA] = $price < $registration;
 
         return [
             'id_cat_monto' => $category['id_cat_monto'],
             'categoria_nombre' => $category['nombre_categoria'],
+            'registration_rates' => $rates,
             'family_count' => $familyCount,
             'family_count_activos' => $activeFamilyCount,
             // Compatibilidad con consumidores anteriores. Para decisiones nuevas usar

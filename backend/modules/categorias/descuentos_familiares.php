@@ -32,13 +32,19 @@ trait DescuentosFamiliaresGestion
         }
         $monthly = decimal_amount($body['monto_mensual'] ?? null, 'monto mensual', 0, 9999999999.99);
         $annual = decimal_amount($body['monto_anual'] ?? null, 'monto anual', 0, 9999999999.99);
+        $hasRegistration = array_key_exists('monto_matricula', $body);
+        $registration = trim((string)($body['monto_matricula'] ?? ''));
+        if ($registration !== '' && !preg_match('/^[1-9][0-9]{0,9}$/D', $registration)) {
+            api_error('La matrícula debe ser un importe positivo en pesos enteros o quedar vacía.', 'VALIDATION_ERROR', 422);
+        }
+        $registration = $registration === '' ? null : $registration . '.00';
         $effectiveDate = valid_date($body['vigente_desde'] ?? date('Y-m-d'), 'vigencia');
         if ($effectiveDate > date('Y-m-d')) {
             api_error('La fecha de vigencia no puede ser futura.', 'VIGENCIA_PRECIO_INVALIDA', 422);
         }
 
         return transaction($db, static function () use (
-            $db, $auth, $id, $categoryId, $siblings, $monthly, $annual, $effectiveDate
+            $db, $auth, $id, $categoryId, $siblings, $monthly, $annual, $effectiveDate, $registration, $hasRegistration
         ): array {
             if (!self::categoriaDetalle($db, $categoryId)) {
                 api_error('La categoría seleccionada no existe.', 'CATEGORIA_NO_ENCONTRADA', 404);
@@ -63,11 +69,12 @@ trait DescuentosFamiliaresGestion
 
                 $insert = $db->prepare(
                     'INSERT INTO categoria_hermanos
-                     (id_cat_monto, cantidad_hermanos, monto_mensual, monto_anual, activo)
-                     VALUES (?, ?, ?, ?, 1)'
+                     (id_cat_monto, cantidad_hermanos, monto_mensual, monto_anual, monto_matricula, activo)
+                     VALUES (?, ?, ?, ?, ?, 1)'
                 );
-                $insert->execute([$categoryId, $siblings, $monthly, $annual]);
+                $insert->execute([$categoryId, $siblings, $monthly, $annual, $registration]);
                 $savedId = (int)$db->lastInsertId();
+                if ($registration !== null) self::registrarPrecioHermanos($db, $savedId, 'MATRICULA', null, $registration, $effectiveDate);
                 self::registrarPrecioHermanos($db, $savedId, 'MENSUAL', null, $monthly, $effectiveDate);
                 self::registrarPrecioHermanos($db, $savedId, 'ANUAL', null, $annual, $effectiveDate);
 
@@ -92,6 +99,14 @@ trait DescuentosFamiliaresGestion
                 );
             }
 
+            $oldRegistration = $before['monto_matricula'];
+            if ($hasRegistration && $registration !== $oldRegistration) {
+                self::validarFechaHermanos($db, $id, 'MATRICULA', $effectiveDate);
+                $db->prepare('UPDATE categoria_hermanos SET monto_matricula = ? WHERE id_cat_hermanos = ?')
+                    ->execute([$registration, $id]);
+                // Cero en el historial indica volver a la tarifa general.
+                self::registrarPrecioHermanos($db, $id, 'MATRICULA', $oldRegistration, $registration ?? '0.00', $effectiveDate);
+            }
             $previousMonthly = number_format((float)$before['monto_mensual'], 2, '.', '');
             $previousAnnual = number_format((float)$before['monto_anual'], 2, '.', '');
             if ($previousMonthly !== $monthly) self::validarFechaHermanos($db, $id, 'MENSUAL', $effectiveDate);

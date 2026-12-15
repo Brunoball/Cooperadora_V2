@@ -75,7 +75,8 @@ test.describe("Familias y descuentos - escenarios profundos", () => {
       data: { id: c.id_alumno, motivo: "PW E2E BAJA HERMANO", tipo_baja: "BAJA" },
     });
 
-    const result = await familyPay(request, f, a, 11);
+    // El cierre del mes debe ser posterior a la baja registrada hoy.
+    const result = await familyPay(request, f, a, 3, currentYear() + 1);
     expect(result.alumnos_procesados).toBe(2);
     expect((result.items || []).map((row) => Number(row.id_alumno)).sort((x, y) => x - y)).toEqual([Number(a.id_alumno), Number(b.id_alumno)].sort((x, y) => x - y));
     expect(amounts(result)).toEqual([850, 850]);
@@ -90,10 +91,12 @@ test.describe("Familias y descuentos - escenarios profundos", () => {
       method: "POST",
       data: { id: c.id_alumno, motivo: "PW E2E BAJA HERMANO", tipo_baja: "BAJA" },
     });
-    await familyPay(request, f, a, 11);
+    const year = currentYear() + 1;
+    const reduced = await familyPay(request, f, a, 3, year);
+    expect(amounts(reduced)).toEqual([850, 850]);
     await ok(request, "alumnos_reactivar", { token: f.t, method: "POST", data: { id: c.id_alumno } });
 
-    const result = await familyPay(request, f, a, 12);
+    const result = await familyPay(request, f, a, 4, year);
     expect(result.alumnos_procesados).toBe(3);
     expect(amounts(result)).toEqual([700, 700, 700]);
   });
@@ -108,7 +111,8 @@ test.describe("Familias y descuentos - escenarios profundos", () => {
       data: { id: c.id_alumno, motivo: "PW E2E ELIMINADO EN FAMILIA" },
     });
 
-    const result = await familyPay(request, f, a, 11);
+    // El cierre del mes debe ser posterior a la baja registrada hoy.
+    const result = await familyPay(request, f, a, 3, currentYear() + 1);
     expect(result.alumnos_procesados).toBe(2);
     expect((result.items || []).map((row) => Number(row.id_alumno)).sort((x, y) => x - y)).toEqual([Number(a.id_alumno), Number(b.id_alumno)].sort((x, y) => x - y));
     expect(amounts(result)).toEqual([850, 850]);
@@ -182,7 +186,27 @@ test.describe("Familias y descuentos - escenarios profundos", () => {
     expect((familyResult.omitidos || []).some((row) => Number(row.id_alumno) === Number(a.id_alumno))).toBeTruthy();
   });
 
-  test("la matrícula familiar se cobra por alumno pero nunca recibe descuento de hermanos", async ({ request }) => {
+  test("matrícula por alumno respeta la tarifa configurada y su vigencia", async ({ request }) => {
+    const f = await familyFixture(request, 2);
+    const listed = await ok(request, "categorias_hermanos_listar", { token: f.t });
+    const rule = listed.items.find(r => Number(r.id_cat_monto) === Number(f.category.id_cat_monto)
+      && Number(r.cantidad_hermanos) === 2);
+    expect(rule).toBeTruthy();
+    const saved = await ok(request, "categorias_hermanos_guardar", {
+      token: f.t, method: "POST",
+      data: { id_cat_hermanos: rule.id_cat_hermanos, id_cat_monto: rule.id_cat_monto,
+        cantidad_hermanos: 2, monto_mensual: 850, monto_anual: 7600,
+        monto_matricula: 33000, vigente_desde: "2026-12-15" },
+    });
+    expect(Number(saved.item.monto_matricula)).toBe(33000);
+    const result = await familyPay(request, f, f.students[0], 14, 2027);
+    expect(amounts(result)).toEqual([33000, 33000]);
+    expect(Number(result.monto_bruto_original)).toBe(66000);
+    const past = await familyPay(request, f, f.students[0], 14, 2026);
+    for (const row of past.items) expect(Number(row.monto_pago)).toBe(Number(row.monto_base));
+  });
+
+  test("sin tarifa de matrícula familiar se aplica la general", async ({ request }) => {
     const f = await familyFixture(request, 2);
     const result = await familyPay(request, f, f.students[0], 14);
     expect(result.alumnos_procesados).toBe(2);

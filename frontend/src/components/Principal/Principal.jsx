@@ -64,6 +64,7 @@ const NAV_ITEMS = [
     icon: faTags,
     children: [
       { key: "categorias-listado", label: "Categorías", path: "/categorias" },
+      { key: "categorias-tarifas", label: "Tarifas", path: "/categorias/tarifas" },
       {
         key: "categorias-descuentos",
         label: "Valores por hermanos",

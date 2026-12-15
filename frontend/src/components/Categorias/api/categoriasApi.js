@@ -1,6 +1,8 @@
 import { apiGet, apiPost } from "../../_shared/api/apiClient";
 
 export const categoriasApi = {
+  tarifa: () => apiGet("cuotas_tarifa_matricula", {}),
+  guardarTarifa: (data) => apiPost("cuotas_actualizar_matricula", data),
   listar: (params) => apiGet("categorias_listar", params),
   obtener: (id) => apiGet("categorias_obtener", { id }),
   guardar: (payload) => apiPost("categorias_guardar", payload),

@@ -205,7 +205,7 @@ abstract class CuotasRegistros extends CuotasConsultas
 
         transaction($db, function () use (
             $db, $auth, $studentId, $year, $date, $periods, $requestedAmounts,
-            $paymentMediumId, $condone, $targets, $principalAmounts, $applyFamily, $useCurrentFamilyRate,
+            $paymentMediumId, $condone, $targets, $principalAmounts, $applyFamily, $useCurrentFamilyRate, $body,
             &$insertedIds, &$details, &$skipped, &$groupAllocations,
             &$totalGross, &$totalNet, &$totalCommission
         ): void {
@@ -307,6 +307,15 @@ abstract class CuotasRegistros extends CuotasConsultas
                     }
                     $custom = !$condone && abs($requestedGross - $normalForPrincipal) >= 0.005
                         && !$currentFamilyRateApplied;
+                    if ($realPeriod === self::MES_MATRICULA && !$condone) {
+                        if (isset($body['matricula_prevista'])) {
+                            $preview = $body['matricula_prevista'][$targetId] ?? null;
+                            if (!is_numeric($preview) || abs((float)$preview - $normalForTarget) >= 0.005) {
+                                api_error('Cambió la tarifa o la familia. Volvé a abrir el cobro.', 'MATRICULA_CAMBIO', 409);
+                            }
+                        }
+                        if (!$custom) $requestedGross = $normalForTarget;
+                    }
                     $familyDiscount = !$condone && !$custom && $hasFamilyRule;
 
                     // Para operaciones familiares se excluyen automáticamente los alumnos
@@ -330,7 +339,7 @@ abstract class CuotasRegistros extends CuotasConsultas
                             if (isset($allowedTargets[$familyStudentId])) $allocationIds[] = $familyStudentId;
                         }
                     }
-                    if ($allocationIds === []) $allocationIds = [$targetId];
+                    if ($realPeriod === self::MES_MATRICULA || $allocationIds === []) $allocationIds = [$targetId];
                     sort($allocationIds, SORT_NUMERIC);
 
                     $allocationKey = $requestedPeriod . ':' . $realPeriod . ':' . implode(',', $allocationIds);
@@ -594,14 +603,18 @@ abstract class CuotasRegistros extends CuotasConsultas
             api_error('El monto de matrícula está fuera del rango permitido.', 'VALIDATION_ERROR', 422);
         }
         $amount = (int)round($rawAmount);
+        $label = isset($body['nombre']) ? trim((string)$body['nombre']) : null;
+        if ($label !== null && ($label === '' || mb_strlen($label) > 60 || $amount <= 0 || $amount != $rawAmount)) {
+            api_error('Revisá el nombre y el importe entero de matrícula.', 'VALIDATION_ERROR', 422);
+        }
         $effectiveDate = valid_date($body['vigente_desde'] ?? date('Y-m-d'), 'vigencia');
         if ($effectiveDate > date('Y-m-d')) {
             api_error('La vigencia de matrícula no puede ser futura.', 'VIGENCIA_PRECIO_INVALIDA', 422);
         }
 
-        return transaction($db, static function () use ($db, $auth, $amount, $effectiveDate): array {
+        return transaction($db, static function () use ($db, $auth, $amount, $effectiveDate, $label): array {
             $beforeStatement = $db->prepare(
-                'SELECT id_mes, nombre, monto FROM meses WHERE id_mes = ? LIMIT 1 FOR UPDATE'
+                'SELECT id_mes, nombre, nombre_visible, monto FROM meses WHERE id_mes = ? LIMIT 1 FOR UPDATE'
             );
             $beforeStatement->execute([self::MES_MATRICULA]);
             $before = $beforeStatement->fetch(PDO::FETCH_ASSOC);
@@ -623,6 +636,10 @@ abstract class CuotasRegistros extends CuotasConsultas
             }
 
             $previous = (int)$before['monto'];
+            if ($label !== null && $label !== $before['nombre_visible']) {
+                $db->prepare('UPDATE meses SET nombre_visible = ? WHERE id_mes = 14')->execute([$label]);
+                audit_change($db, $auth, 'CUOTAS', 'UPDATE', 'meses', 14, 'Nombre visible de matrícula', $before, ['nombre_visible' => $label]);
+            }
             if ($previous === $amount) {
                 return ['monto' => $amount, 'vigente_desde' => $effectiveDate, 'sin_cambios' => true];
             }

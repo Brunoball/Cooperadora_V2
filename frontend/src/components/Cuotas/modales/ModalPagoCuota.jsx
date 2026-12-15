@@ -64,7 +64,6 @@ export default function ModalPagoCuota({
   onClose,
   onSubmit,
   onReloadContext,
-  onUpdateMatricula,
 }) {
   const condoning = mode === "condonar";
   const [fecha, setFecha] = useState(today());
@@ -73,9 +72,6 @@ export default function ModalPagoCuota({
   const [medio, setMedio] = useState("");
   const [family, setFamily] = useState(false);
   const [amounts, setAmounts] = useState({});
-  const [matriculaGlobal, setMatriculaGlobal] = useState("");
-  const [editingMatricula, setEditingMatricula] = useState(false);
-  const [updatingMatricula, setUpdatingMatricula] = useState(false);
   const [freeMode, setFreeMode] = useState(false);
   const [freeAmount, setFreeAmount] = useState("");
   const [activePaymentTab, setActivePaymentTab] = useState("monthly");
@@ -121,8 +117,6 @@ export default function ModalPagoCuota({
     setMedio("");
     setFamily(Boolean(context?.familia?.tiene_familia && context?.familia?.integrantes_activos > 0));
     setAmounts({});
-    setEditingMatricula(false);
-    setMatriculaGlobal("");
     setFreeMode(false);
     setFreeAmount("");
     setActivePaymentTab([ANUAL, MATRICULA, MITAD_1, MITAD_2].includes(Number(initialPeriod)) ? "special" : "monthly");
@@ -135,8 +129,6 @@ export default function ModalPagoCuota({
       defaults[String(item.id_mes)] = String(montoSugeridoFormulario(item));
     });
     setAmounts(defaults);
-    const registration = (context.periodos || []).find((item) => Number(item.id_mes) === MATRICULA);
-    setMatriculaGlobal(String(Number(registration?.monto_sugerido || 0)));
   }, [context, open, tarifaFamiliarActual]);
 
   const years = useMemo(() => {
@@ -228,7 +220,7 @@ export default function ModalPagoCuota({
     const applicableIds = new Set((period?.ids_familia_aplicable || []).map(Number));
     const targets = roster.filter((member) => {
       const id = Number(member.id_alumno || member.id_socio);
-      if (family && PERIODOS_MENSUALES.has(Number(periodId)) && !applicableIds.has(id)) return false;
+      if (family && (PERIODOS_MENSUALES.has(Number(periodId)) || Number(periodId) === MATRICULA) && !applicableIds.has(id)) return false;
       const state = String(member.periodos?.[periodId] || 'DEUDOR').toUpperCase();
       return state === 'DEUDOR';
     });
@@ -254,13 +246,15 @@ export default function ModalPagoCuota({
     const distributedAmounts = new Map(ids.map((id, index) => [id, quotient + (index < remainder ? 1 : 0)]));
     const details = targets.map((member) => {
       const id = Number(member.id_alumno || member.id_socio);
-      const gross = ids.length > 1 && distributedAmounts.has(id)
+      const gross = Number(periodId) === MATRICULA && family && amount === Number(period?.monto_sugerido)
+        ? Number(member.matricula ?? amount)
+        : ids.length > 1 && distributedAmounts.has(id)
         ? distributedAmounts.get(id) : Math.round(adjustedAmount);
       const commission = member.es_cobrador ? Math.round(gross * COBRADOR_PORCENTAJE / 100) : 0;
-      return { gross, commission };
+      return { id, name: member.denominacion, gross, commission };
     });
     return {
-      id_mes: Number(periodId),
+      id_mes: Number(periodId), details,
       gross: details.reduce((sum, item) => sum + item.gross, 0),
       commission: details.reduce((sum, item) => sum + item.commission, 0),
     };
@@ -326,6 +320,10 @@ export default function ModalPagoCuota({
             .filter((member) => member.activo)
             .map((member) => Number(member.id_alumno || member.id_socio))
         : [],
+      matricula_prevista: selected.includes(MATRICULA) && !condoning ? {
+        ...Object.fromEntries((context?.familia?.integrantes || []).map(m => [m.id_alumno, m.matricula])),
+        [alumno?.id_alumno || alumno?.id_socio]: special.matricula?.monto_sugerido,
+      } : undefined,
       montos_por_periodo: payloadAmounts,
       // La API revalida contra categoria_hermanos antes de aplicar esta marca.
       usar_tarifa_familiar_actual: Boolean(tarifaFamiliarActual && !freeMode && selected.some((id) => {
@@ -348,19 +346,6 @@ export default function ModalPagoCuota({
     const normalized = value && value > maximum ? maximum : value;
     setFecha(normalized);
     await onReloadContext?.({ anio: Number(anio), fecha_pago: normalized });
-  };
-
-  const saveGlobalRegistration = async () => {
-    const value = Number(matriculaGlobal || 0);
-    if (value < 0 || Number.isNaN(value)) return;
-    setUpdatingMatricula(true);
-    try {
-      await onUpdateMatricula?.(value);
-      setEditingMatricula(false);
-      await onReloadContext?.({ anio: Number(anio), fecha_pago: fecha });
-    } finally {
-      setUpdatingMatricula(false);
-    }
   };
 
   const renderPeriodCard = (period, extraClass = "") => {
@@ -390,7 +375,7 @@ export default function ModalPagoCuota({
         </button>
         {!condoning && !disabled && !PERIODOS_MENSUALES.has(id) ? (
           <label className="cuotas-v2-amount-field">
-            <span>Monto</span>
+            <span>{id === MATRICULA ? "Monto por alumno" : "Monto"}</span>
             <input
               type="text"
               inputMode="decimal"
@@ -639,31 +624,6 @@ export default function ModalPagoCuota({
                 {renderPeriodCard(special.mitad2, "is-special")}
                 <div className="cuotas-v2-registration-card">
                   {renderPeriodCard(special.matricula, "is-special")}
-                  {!condoning && special.matricula ? (
-                    <div className="cuotas-v2-registration-global">
-                      <div>
-                        <small>Monto global de matrícula</small>
-                        <strong>{money(special.matricula.monto_sugerido)}</strong>
-                      </div>
-                      {editingMatricula ? (
-                        <div className="cuotas-v2-registration-editor">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={matriculaGlobal}
-                            onChange={(event) => setMatriculaGlobal(amountInput(event.target.value))}
-                          />
-                          <button type="button" className="mov-btn mov-btn--primary" disabled={updatingMatricula} onClick={saveGlobalRegistration}>
-                            {updatingMatricula ? "Guardando..." : "Guardar global"}
-                          </button>
-                        </div>
-                      ) : (
-                        <button type="button" className="mov-btn mov-btn--ghost" onClick={() => setEditingMatricula(true)}>
-                          <FontAwesomeIcon icon={faPenToSquare} /> Editar global
-                        </button>
-                      )}
-                    </div>
-                  ) : null}
                 </div>
               </div>
               </div>

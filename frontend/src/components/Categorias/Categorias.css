@@ -37,6 +37,7 @@
     0.62fr
     1.02fr
     1.02fr
+    1.02fr
     0.82fr
     0.72fr
     0.72fr;
@@ -50,12 +51,13 @@
 }
 
 .categorias-discountsGrid > :nth-child(3),
+.categorias-discountsGrid > :nth-child(5),
 .categorias-discountsGrid > :nth-child(4) {
   justify-content: flex-end;
   text-align: right;
 }
 
-.categorias-discountsGrid > :not(:first-child):not(:nth-child(3)):not(:nth-child(4)) {
+.categorias-discountsGrid > :not(:first-child):not(:nth-child(3)):not(:nth-child(4)):not(:nth-child(5)) {
   justify-content: center;
   text-align: center;
 }
@@ -125,3 +127,9 @@
     justify-self: stretch;
   }
 }
+
+.categorias-discountsGrid { min-width: 1160px; }
+.categorias-tarifasGrid { grid-template-columns: 1.5fr 1fr 1fr .65fr; width:100%; min-width:660px; }
+.categorias-tarifasGrid > :first-child { justify-content:flex-start; }
+.categorias-tarifasGrid > :nth-child(2) { justify-content:flex-end; }
+.categorias-tarifasGrid > :nth-child(n+3) { justify-content:center; }
