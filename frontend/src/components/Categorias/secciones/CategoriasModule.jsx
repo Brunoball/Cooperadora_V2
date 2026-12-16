@@ -43,6 +43,7 @@ import "../modales/CategoriasModal.css";
 
 const CATEGORY_TAB_GENERAL = "general";
 const CATEGORY_TAB_VALUES = "values";
+const GENERAL_RATE_WARNING = "Si dejás la matrícula vacía, se aplicará la tarifa general por alumno.";
 
 const dateToday = () => {
   const now = new Date();
@@ -349,9 +350,8 @@ export default function CategoriasModule({ section = "categorias" }) {
   };
   const showGeneralRate = () => {
     setFeedback({
-      type: "info",
-      message: "Si dejás la matrícula vacía, se aplicará la tarifa general por alumno.",
-      duration: 4200,
+      type: "warning",
+      message: GENERAL_RATE_WARNING,
     });
   };
   const openNewSibling = () => {
@@ -775,7 +775,12 @@ export default function CategoriasModule({ section = "categorias" }) {
         open={siblingModalOpen}
         title={siblingForm.id_cat_hermanos ? "Editar valor por hermanos" : "Nuevo valor por hermanos"}
         subtitle="Configurá el importe que Cuotas aplicará por alumno cuando corresponda esa cantidad de hermanos."
-        onClose={() => setSiblingModalOpen(false)}
+        onClose={() => {
+          setSiblingModalOpen(false);
+          setFeedback((current) =>
+            current?.message === GENERAL_RATE_WARNING ? null : current,
+          );
+        }}
         onSubmit={saveSibling}
         saving={saving}
         submitLabel={siblingForm.id_cat_hermanos ? "Guardar cambios" : "Crear valor"}
